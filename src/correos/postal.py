@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any
 
 from . import config
@@ -285,3 +286,91 @@ def zone(
         "properties": properties,
         "geometry": rings_to_geometry(rings),
     }
+
+
+# --- Comprobar el CP de una dirección ---------------------------------------------------------
+
+_NUMBER = re.compile(r"\b(\d{1,4})[A-Za-z]?\b")
+
+
+def _plain(text: str | None) -> str:
+    text = unicodedata.normalize("NFKD", text or "")
+    return "".join(c for c in text if not unicodedata.combining(c)).lower()
+
+
+def _street_number(text: str, cp: str | None) -> str | None:
+    for match in _NUMBER.finditer(text):
+        if match.group(0) != cp and match.group(1) != cp:
+            return match.group(1)
+    return None
+
+
+def _has_number(direccion: str | None, number: str) -> bool:
+    return bool(direccion and re.search(rf"\b{re.escape(number)}[A-Za-z]?\b", direccion))
+
+
+def _accept(candidate: dict[str, Any], text: str, cp: str | None, number: str | None) -> bool:
+    """¿Es esta sugerencia la dirección escrita? Calle con el mismo número y mismo sitio."""
+    if not candidate["direccion"] or not candidate["codigo_postal"]:
+        return False
+    if number is not None and not _has_number(candidate["direccion"], number):
+        return False
+    same_town = bool(candidate["municipio"]) and _plain(candidate["municipio"]) in _plain(text)
+    same_province = cp is not None and candidate["codigo_postal"][:2] == cp[:2]
+    return same_town or same_province
+
+
+def check_address(client: Client, text: str) -> dict[str, Any]:
+    """`correos comprobar`: ¿el CP escrito en la dirección es el que da Correos?
+
+    Busca con el texto tal cual y, si no sale nada fiable, sin el CP. Solo acepta sugerencias con
+    la misma calle y número (si lo hay) y del mismo municipio o provincia: la primera sugerencia de
+    Correos a veces es de otro pueblo.
+    """
+    text = (text or "").strip()
+    if len(text) < 5:
+        raise UsageError(
+            "escribe la dirección completa, por ejemplo 'Calle Mayor 5, 26001 Logroño'"
+        )
+    cp = next((m.group(1) for m in _CP_IN_TEXT.finditer(text) if is_postal_code(m.group(1))), None)
+    number = _street_number(text, cp)
+    queries = [text]
+    if cp:
+        queries.append(re.sub(rf"\s*,?\s*\b{cp}\b\s*,?\s*", " ", text).strip(" ,"))
+    seen: list[dict[str, Any]] = []
+    chosen = None
+    for query in queries:
+        for candidate in suggestions(client, query):
+            seen.append(candidate)
+            if chosen is None and _accept(candidate, text, cp, number):
+                chosen = candidate
+        if chosen is not None:
+            break
+    payload: dict[str, Any] = {
+        "consulta": text,
+        "cp_escrito": cp,
+        "numero": number,
+    }
+    if chosen is None:
+        raise NotFoundError(
+            "Correos no encuentra esa calle con ese número; no se puede comprobar el CP",
+            extra={"sugerencias": list(dict.fromkeys(s["texto"] for s in seen))[:5]},
+        )
+    good = chosen["codigo_postal"]
+    payload.update(
+        correcto=None if cp is None else cp == good,
+        cp_correos=good,
+        direccion_correos=chosen["texto"],
+        confianza="alta" if number is not None else "baja",
+        lat=chosen["lat"],
+        lon=chosen["lon"],
+    )
+    if cp is None:
+        payload["motivo"] = f"no has escrito CP; según Correos es el {good}"
+    elif cp == good:
+        payload["motivo"] = "el CP coincide con el de Correos"
+    else:
+        payload["motivo"] = f"según Correos el CP de esa dirección es el {good}, no el {cp}"
+    if number is None:
+        payload["aviso"] = "sin número: en calles largas el CP cambia según el número"
+    return payload

@@ -34,3 +34,21 @@ def test_table_marks_not_found_and_non_dict():
     assert "NO ENCONTRADO" in text
     assert views.render_table([1]) == "[\n  1\n]"
     assert "(sin resultados)" in views.render_table({"quitados": []})
+
+
+def test_flat_key_value_table():
+    text = views.render_table(
+        {"a": {"b": 1, "c": None}, "ok": True, "lista": [{"x": 1}], "t": "x" * 80}
+    )
+    assert "a.b: 1" in text and "a.c: -" in text and "ok: sí" in text
+    assert "lista" not in text
+    assert "x" * 80 in text
+
+
+def test_events_header_shows_stuck_or_days():
+    stuck = views.render_table(
+        {"codigo": "X", "eventos": [], "parado": True, "horas_sin_movimiento": 80}
+    )
+    assert "parado" in stuck
+    moving = views.render_table({"codigo": "X", "eventos": [], "dias_en_transito": 2.5})
+    assert "2.5 días" in moving

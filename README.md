@@ -8,7 +8,8 @@ por defecto, pensada para scripts y agentes.
 correos seguir PQ0TST0000000000000001X
 correos mis-envios add PQ0TST0000000000000001X --nombre zapatillas
 correos watch --todos --notificar
-correos cp "Rúa Urzaiz 10 Vigo"
+correos comprobar "Gran Vía 1, 28004 Madrid"     # ¿está bien el CP? (no: es 28013)
+correos destino 35001                            # ¿hay aduana para enviar a Canarias?
 correos cerca 36201
 correos oficinas 36201 --abierta-a "sábado 11:00"
 ```
@@ -45,6 +46,8 @@ Desde el checkout:
 | `correos cp "dirección"` | Código postal de una dirección (`--detalle` añade núcleos de población) |
 | `correos cp 36201` | Ficha del CP: municipio, provincia, núcleos y CP vecinos |
 | `correos cp --lat 40.4169 --lon -3.7035` | CP de unas coordenadas, comprobado con el contorno |
+| `correos comprobar "Calle X 5, 36201 Vigo"` | ¿Es correcto el CP de la dirección? Antes de enviar |
+| `correos destino CP [--desde CP]` | Territorio, impuesto y si hay aduana (Canarias, Ceuta, Melilla). Sin red |
 | `correos zona 36201 [--punto lat,lon \| --direccion "…"]` | Contorno GeoJSON del CP y si un punto cae dentro |
 | `correos cerca LUGAR [--abierta-ahora]` | La oficina, Citypaq, punto y buzón más cercanos (una sola consulta) |
 | `correos oficinas LUGAR [--abierta-ahora] [--sabado] [--cita-previa]` | Oficinas cercanas con horario y teléfono |
@@ -100,6 +103,10 @@ Opciones globales (van antes del comando):
 }
 ```
 
+Además, `dias_en_transito`, `horas_sin_movimiento` y `parado`: un envío sin entregar que pasa más
+de **2 días laborables** sin eventos sale como `"parado": true` (los fines de semana no cuentan;
+los festivos sí). `watch` avisa cuando un envío se para: `⚠️ zapatillas: … quizá toque reclamar`.
+
 Fases que devuelve Correos: `2` EN CAMINO, `3` EN ENTREGA, `4` ENTREGADO. Las fechas son hora
 local española sin zona, en ISO 8601. Con varios códigos la salida es
 `{"envios": [...], "count", "encontrados", "entregados"}`, y los que no existen llevan
@@ -133,6 +140,36 @@ local española sin zona, en ISO 8601. Con varios códigos la salida es
 
 `abierta_ahora` lo calcula Correos; `cierra_en_min`, el CLI con el horario. Un día sin servicio
 sale como `null` en `horario`.
+
+### `correos comprobar`
+
+```json
+{
+  "consulta": "Gran Vía 1, 28004 Madrid",
+  "cp_escrito": "28004",
+  "numero": "1",
+  "correcto": false,
+  "cp_correos": "28013",
+  "direccion_correos": "Calle Gran Vía 1, 28013, Madrid, Madrid, Comunidad de Madrid, ESP",
+  "confianza": "alta",
+  "motivo": "según Correos el CP de esa dirección es el 28013, no el 28004"
+}
+```
+
+Solo acepta una sugerencia de Correos con la misma calle, el mismo número y el mismo municipio (o
+provincia): para "Gran Vía 1 Madrid", la primera sugerencia de Correos es de Arganda del Rey. Si no
+hay ninguna fiable, sale con código 4 y las sugerencias que vio. Sin número, `confianza` es `baja`:
+en calles largas el CP cambia con el número (Urzaiz 10 es 36201; Urzaiz 150, 36205).
+`"correcto": false` es una respuesta, no un error: sale con 0.
+
+### `correos destino`
+
+Territorio (`peninsula`, `baleares`, `canarias`, `ceuta`, `melilla`), impuesto (`IVA`, `IGIC`,
+`IPSI`) y `aduana_mercancias`. Canarias, Ceuta y Melilla están fuera del territorio del IVA de la
+UE, así que los envíos con mercancía entre ellas y la Península o Baleares pasan aduana; los de
+solo documentos, no. Con `--desde CP` tiene en cuenta el origen (por defecto, Península). No
+fija umbrales de valor ni documentos exactos: enlaza la
+[información aduanera de Correos](https://www.correos.es/es/es/atencion-al-cliente/informacion-aduanera).
 
 ### `correos mis-envios`
 
@@ -215,6 +252,10 @@ lectura: el MCP puede leer tu lista de envíos, pero no cambiarla.
 - **Horarios calculados.** `--abierta-a`, `--cierra-despues` y `cierra_en_min` usan el horario
   publicado por Correos, en la hora del sitio (en Canarias, una hora menos). El domingo usa el horario de "festivos". Los
   festivos reales no se conocen: un martes festivo se calcula como un martes normal.
+- **`destino` es orientativo.** Se calcula con el CP y reglas generales; los umbrales y
+  documentos los fija Correos/Aduanas y cambian.
+- **`parado` no conoce festivos** y Correos a veces no registra eventos durante días en envíos
+  internacionales. Tómalo como aviso, no como prueba de pérdida.
 - **Lugar ambiguo.** Para un lugar escrito se usa la primera sugerencia de Correos. Revisa
   `lugar.texto` en la respuesta; si no es lo que querías, pasa un CP o `--lat/--lon`.
 - **No incluido:** aduanas, cambiar la entrega y la calculadora de precios. Las dos primeras piden

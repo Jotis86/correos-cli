@@ -136,3 +136,60 @@ def test_reverse_errors():
     empty = make_client(lambda r: httpx.Response(200, json={"postalCodes": []}))
     with pytest.raises(NotFoundError):
         postal.reverse(empty, 42.0, -8.0)
+
+
+# --- comprobar --------------------------------------------------------------------------------
+
+
+def test_check_wrong_and_right_cp():
+    wrong = postal.check_address(make_client(), "Rua Urzaiz 10, 36205 Vigo")
+    assert wrong["correcto"] is False
+    assert wrong["cp_correos"] == "36201"
+    assert wrong["confianza"] == "alta"
+    assert "36201" in wrong["motivo"]
+    right = postal.check_address(make_client(), "Rúa Urzaiz 10, 36201 Vigo")
+    assert right["correcto"] is True
+
+
+def test_check_without_cp_or_number():
+    no_cp = postal.check_address(make_client(), "Urzaiz 10 Vigo")
+    assert no_cp["correcto"] is None and no_cp["cp_correos"] == "36201"
+    no_number = postal.check_address(make_client(), "Rua Urzaiz, 36201 Vigo")
+    assert no_number["confianza"] == "baja" and "aviso" in no_number
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Rua Urzaiz 7, 36201 Vigo",  # el número no coincide
+        "Rua Urzaiz 10 Lugo",  # otro municipio y sin CP
+    ],
+)
+def test_check_rejects_doubtful_matches(text):
+    with pytest.raises(NotFoundError) as exc:
+        postal.check_address(make_client(), text)
+    assert "sugerencias" in exc.value.to_payload()["error"]
+
+
+def test_check_retries_without_cp():
+    import httpx
+
+    from .support import fixture
+
+    queries = []
+
+    def handler(request):
+        text = request.url.params.get("text", "")
+        queries.append(text)
+        if "36299" in text:
+            return httpx.Response(200, json=fixture("suggestions_36201.json"))
+        return httpx.Response(200, json=fixture("suggestions_urzaiz.json"))
+
+    result = postal.check_address(make_client(handler), "Rua Urzaiz 10, 36299 Vigo")
+    assert queries == ["Rua Urzaiz 10, 36299 Vigo", "Rua Urzaiz 10 Vigo"]
+    assert result["cp_correos"] == "36201" and result["correcto"] is False
+
+
+def test_check_too_short():
+    with pytest.raises(UsageError):
+        postal.check_address(make_client(), "abc")

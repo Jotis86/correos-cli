@@ -47,3 +47,10 @@ def test_nearby(client):
         "punto",
         "buzon",
     }
+
+
+def test_check_address_skips_wrong_town(client):
+    # La primera sugerencia de Correos para "Gran Via 1 Madrid" es de Arganda del Rey.
+    result = postal.check_address(client, "Gran Via 1, 28004 Madrid")
+    assert result["cp_correos"] == "28013"
+    assert result["correcto"] is False

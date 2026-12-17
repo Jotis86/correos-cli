@@ -37,7 +37,9 @@ def parse_interval(text: str) -> int:
 
 def signature(shipment: dict[str, Any]) -> str:
     last = shipment["eventos"][-1] if shipment.get("eventos") else {}
-    return f"{shipment.get('fase')}|{last.get('fecha')}|{last.get('resumen')}"
+    # `parado` forma parte de la firma: cuando un envío se atasca, también es un cambio.
+    stuck = "parado" if shipment.get("parado") else ""
+    return f"{shipment.get('fase')}|{last.get('fecha')}|{last.get('resumen')}|{stuck}"
 
 
 class StateStore:
@@ -91,6 +93,8 @@ def check_once(
         "resumen": shipment["resumen"],
         "ultimo_evento": shipment["ultimo_evento"],
         "entregado": shipment["entregado"],
+        "parado": shipment["parado"],
+        "horas_sin_movimiento": shipment["horas_sin_movimiento"],
     }
     if changed:
         store.set(code, current)

@@ -112,3 +112,24 @@ def test_desktop_platforms(monkeypatch):
         raise subprocess.TimeoutExpired(cmd, 10)
 
     assert notify.desktop("t", "b", run=broken, platform="darwin") is False
+
+
+def test_message_stuck():
+    text = notify.message({**EVENT, "parado": True, "horas_sin_movimiento": 80.0})
+    assert text.startswith("⚠️ zapatillas")
+    assert "hace 3 días" in text
+
+
+def test_ntfy_stuck_tag():
+    seen = {}
+
+    def handler(request):
+        seen["tags"] = request.headers["Tags"]
+        return httpx.Response(200)
+
+    notify.send(
+        {**EVENT, "parado": True},
+        notify.Notifiers(ntfy="https://ntfy.sh/t"),
+        transport=httpx.MockTransport(handler),
+    )
+    assert seen["tags"] == "warning"

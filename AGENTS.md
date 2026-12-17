@@ -26,9 +26,14 @@ CLI de solo lectura para Correos sin cuenta. Lee `README.md` antes de cambiar co
 
 - `src/correos/http.py`: cliente httpx, reintentos y mapeo de "no encontrado" (204, 404 o 200 con
   `{"code": "404"}`).
-- `src/correos/tracking.py`: validación local (UPU S10 con dígito de control, PAQ de 23) y
-  normalización de eventos.
+- `src/correos/tracking.py`: validación local (UPU S10 con dígito de control, PAQ de 23),
+  normalización de eventos y `parado` (más de 48 h laborables sin eventos).
 - `src/correos/postal.py`: sugerencias, ficha de CP, polígono ESRI -> GeoJSON y punto en polígono.
+- `src/correos/postal.py` también tiene `check_address` (`comprobar`): solo acepta sugerencias con
+  la misma calle, número y municipio/provincia. No lo relajes: la primera sugerencia de Correos
+  a veces es de otro pueblo.
+- `src/correos/destino.py`: territorio, impuesto y aduana por CP, sin red. No fijes umbrales de
+  valor ni documentos: enlaza la información oficial.
 - `src/correos/places.py`: `/offices` devuelve oficinas, puntos, Citypaq y buzones de una vez; aquí
   se normalizan y se filtran con funciones puras.
 - `src/correos/hours.py`: interpreta horarios ("DE 08:30 A 20:30", "10:00-17:00"), `--abierta-a`

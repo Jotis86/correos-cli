@@ -8,7 +8,7 @@ from __future__ import annotations
 import sys
 from typing import Any
 
-from . import config, places, postal, shipments, tracking
+from . import config, destino, places, postal, shipments, tracking
 from .errors import CorreosError
 from .http import Client
 
@@ -69,6 +69,16 @@ def _build() -> Any:
         if lat is not None and lon is not None:
             return _safe(lambda: postal.reverse(_client(), lat, lon))
         return _safe(lambda: postal.lookup(_client(), consulta or "", detail=detalle))
+
+    @server.tool()
+    def correos_comprobar_direccion(direccion: str) -> dict[str, Any]:
+        """¿Es correcto el CP de esta dirección? Devuelve `correcto`, `cp_correos` y `motivo`."""
+        return _safe(lambda: postal.check_address(_client(), direccion))
+
+    @server.tool()
+    def correos_destino(codigo_postal: str, desde: str | None = None) -> dict[str, Any]:
+        """Territorio, impuesto y si hay aduana al enviar a ese CP (Canarias, Ceuta, Melilla…)."""
+        return _safe(lambda: destino.describe(codigo_postal, desde))
 
     @server.tool()
     def correos_mis_envios() -> dict[str, Any]:

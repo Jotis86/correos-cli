@@ -24,18 +24,22 @@ errores van a stderr como JSON con un código de salida estable.
    que te lo pida.
 9. **Horarios calculados.** `--abierta-a`, `--cierra-despues` y `cierra_en_min` no conocen los
    festivos. Si la fecha puede ser festivo, dilo.
+10. **`parado` es un indicio**, no una pérdida: dilo así y sugiere reclamar si el usuario quiere.
+11. **`destino` es orientativo.** Da el enlace `mas_informacion` cuando hables de aduanas.
 
 ## Comandos
 
 | Comando | Devuelve |
 | --- | --- |
-| `correos seguir <código>` | `estado`, `fase` (2 en camino, 3 en entrega, 4 entregado), `entregado`, `ultimo_evento`, `eventos[]` |
+| `correos seguir <código>` | `estado`, `fase` (2 en camino, 3 en entrega, 4 entregado), `entregado`, `ultimo_evento`, `dias_en_transito`, `horas_sin_movimiento`, `parado`, `eventos[]` |
 | `correos seguir <c1> <c2>` | `envios[]` con `encontrado`, `count`, `entregados` |
 | `correos validar <código>` | `valido`, `formato` (`upu_s10`/`correos_paq`/`otro`), `motivo` |
 | `correos seguir --file <fichero>` | igual que con varios códigos (máximo 50) |
 | `correos mis-envios` | `mis_envios[]` con `nombre`, `estado`, `resumen`, `entregado`; `pendientes` |
 | `correos mis-envios add <código> --nombre <n>` / `rm <código\|nombre>` / `limpiar` | gestiona la lista (solo si lo pide) |
 | `correos watch <código> --once` / `watch --todos --once` | `cambio`, `estado`, `entregado`, `avisos` |
+| `correos comprobar "<dirección con CP>"` | `correcto` (`true`/`false`/`null` sin CP), `cp_correos`, `confianza`, `motivo`; código 4 si no se puede comprobar |
+| `correos destino <CP> [--desde <CP>]` | `destino.territorio`, `impuesto_indirecto`, `aduana_mercancias`, `explicacion`, `mas_informacion` |
 | `correos cp "<dirección>"` | `codigo_postal`, `resultados[]` |
 | `correos cp <CP>` | `municipio`, `provincia`, `nucleos[]`, `cercanos[]` |
 | `correos cp --lat <lat> --lon <lon>` | `codigo_postal`, `verificado` (comprobado con el contorno) |
@@ -87,6 +91,18 @@ correos mis-envios
 
 ```bash
 correos cerca "Gran Vía 1 Madrid" --abierta-ahora
+```
+
+¿He puesto bien el CP?
+
+```bash
+correos comprobar "Calle de Alcalá 50, 28014 Madrid"
+```
+
+¿Hay que hacer algo especial para enviar a Tenerife?
+
+```bash
+correos destino 38001
 ```
 
 ¿Qué código postal tiene esta dirección?

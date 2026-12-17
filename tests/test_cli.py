@@ -202,3 +202,14 @@ def test_geojson_format():
     assert run("--format", "geojson", "seguir", CODE).exit_code == 2
     zone = run("--format", "geojson", "zona", "36201")
     assert json.loads(zone.stdout)["type"] == "Feature"
+
+
+def test_comprobar_and_destino():
+    wrong = run("comprobar", "Rua Urzaiz 10, 36205 Vigo")
+    assert wrong.exit_code == 0
+    assert json.loads(wrong.stdout)["correcto"] is False
+    assert run("comprobar", "Rua Urzaiz 7, 36201 Vigo").exit_code == 4
+    canarias = run("destino", "35001")
+    assert json.loads(canarias.stdout)["aduana_mercancias"] is True
+    assert "destino.territorio: Canarias" in run("--format", "table", "destino", "35001").stdout
+    assert run("destino", "35001", "--desde", "x").exit_code == 2

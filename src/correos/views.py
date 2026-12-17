@@ -12,8 +12,8 @@ FORMATS = ("json", "table", "geojson")
 
 DEFAULT_COLUMNS = {
     "eventos": ["fecha", "estado", "resumen", "detalle"],
-    "envios": ["codigo", "estado", "resumen", "ultimo_evento"],
-    "mis_envios": ["nombre", "codigo", "estado", "resumen", "ultimo_evento"],
+    "envios": ["codigo", "estado", "resumen", "ultimo_evento", "parado"],
+    "mis_envios": ["nombre", "codigo", "estado", "resumen", "ultimo_evento", "parado"],
     "oficinas": [
         "distancia_m",
         "nombre",
@@ -77,6 +77,29 @@ def _get(row: dict[str, Any], column: str) -> Any:
     return row.get(column)
 
 
+def _flatten(payload: dict[str, Any], prefix: str = "") -> list[tuple[str, str]]:
+    """Vista clave: valor sin recortar; los dicts anidados con clave.subclave."""
+    out: list[tuple[str, str]] = []
+    for key, value in payload.items():
+        name = f"{prefix}{key}"
+        if isinstance(value, dict):
+            out.extend(_flatten(value, f"{name}."))
+        elif isinstance(value, list) and value and isinstance(value[0], dict):
+            continue
+        else:
+            out.append(
+                (
+                    name,
+                    "-"
+                    if value is None
+                    else _cell(value)
+                    if isinstance(value, bool)
+                    else str(value),
+                )
+            )
+    return out
+
+
 def _pick(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], str] | None:
     if "resultados" in payload and "tipo" in payload:
         return payload["resultados"], payload["tipo"]
@@ -102,7 +125,7 @@ def render_table(payload: Any, fields: str | None = None) -> str:
         payload = payload.get("properties") or {}
     picked = _pick(payload)
     if picked is None:
-        return "\n".join(f"{k}: {_cell(v)}" for k, v in payload.items() if not isinstance(v, dict))
+        return "\n".join(f"{k}: {v}" for k, v in _flatten(payload))
     rows, kind = picked
     columns = (
         [c.strip() for c in fields.split(",") if c.strip()] if fields else DEFAULT_COLUMNS[kind]
@@ -112,6 +135,10 @@ def render_table(payload: Any, fields: str | None = None) -> str:
         header.append(
             f"{payload.get('codigo')}  ·  {payload.get('estado')}  ·  {payload.get('resumen')}"
         )
+        if payload.get("parado"):
+            header.append(f"⚠️  parado: {payload.get('horas_sin_movimiento')} h sin movimiento")
+        elif payload.get("dias_en_transito") is not None:
+            header.append(f"{payload['dias_en_transito']} días en tránsito")
     elif kind in ("oficinas", "puntos", "citypaq", "buzones", "cerca"):
         place = payload.get("lugar") or {}
         where = place.get("texto") or f"{place.get('lat')},{place.get('lon')}"

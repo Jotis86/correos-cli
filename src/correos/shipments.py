@@ -94,6 +94,9 @@ def status(client: Client, store: ShipmentList, language: str = "ES") -> dict[st
                 resumen=shipment["resumen"],
                 ultimo_evento=shipment["ultimo_evento"],
                 entregado=shipment["entregado"],
+                parado=shipment["parado"],
+                horas_sin_movimiento=shipment["horas_sin_movimiento"],
+                dias_en_transito=shipment["dias_en_transito"],
             )
         rows.append(row)
     return {
@@ -102,6 +105,7 @@ def status(client: Client, store: ShipmentList, language: str = "ES") -> dict[st
         "entregados": sum(1 for r in rows if r.get("entregado")),
         "pendientes": sum(1 for r in rows if r.get("encontrado") and not r.get("entregado")),
         "no_encontrados": sum(1 for r in rows if not r.get("encontrado")),
+        "parados": sum(1 for r in rows if r.get("parado")),
     }
 
 

@@ -73,9 +73,12 @@ def title(event: dict[str, Any]) -> str:
 def message(event: dict[str, Any]) -> str:
     """Texto legible: '📦 zapatillas: EN REPARTO · Envío en reparto para su entrega'."""
     who = event.get("nombre") or event["codigo"]
-    icon = "✅" if event.get("entregado") else "📦"
+    icon = "✅" if event.get("entregado") else "⚠️" if event.get("parado") else "📦"
     parts = [p for p in (event.get("estado"), event.get("resumen")) if p]
     text = f"{icon} {who}: {' · '.join(parts) or 'sin estado'}"
+    if event.get("parado") and event.get("horas_sin_movimiento") is not None:
+        days = event["horas_sin_movimiento"] / 24
+        text += f"\nSin movimiento desde hace {days:.0f} días: quizá toque reclamar"
     if event.get("nombre"):
         text += f"\n{event['codigo']}"
     if event.get("ultimo_evento"):
@@ -133,7 +136,11 @@ def send(
             # Las cabeceras HTTP van en latin-1: el título sin emojis ni caracteres raros.
             headers={
                 "Title": title(event).encode("latin-1", "replace").decode("latin-1"),
-                "Tags": "white_check_mark" if event.get("entregado") else "package",
+                "Tags": "white_check_mark"
+                if event.get("entregado")
+                else "warning"
+                if event.get("parado")
+                else "package",
             },
         )
     if notifiers.telegram:

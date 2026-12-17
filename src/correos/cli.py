@@ -14,7 +14,17 @@ from typing import Annotated, Any, NoReturn
 
 import typer
 
-from . import config, notify, package_version, places, postal, shipments, tracking, views
+from . import (
+    config,
+    notify,
+    package_version,
+    places,
+    postal,
+    shipments,
+    tracking,
+    views,
+)
+from . import destino as destino_mod
 from . import watch as watch_mod
 from .errors import CorreosError, InternalError, NotFoundError, UsageError
 from .http import Client
@@ -361,6 +371,31 @@ def zona(
     point = _parse_point(punto)
     # "dentro": false es una respuesta válida: sale con 0, como cualquier otra.
     emit(state, lambda: postal.zone(state.client, codigo_postal, point=point, address=direccion))
+
+
+@app.command()
+def comprobar(
+    ctx: typer.Context,
+    direccion: Annotated[
+        str, typer.Argument(help="Dirección completa con CP: 'Calle Mayor 5, 26001 Logroño'.")
+    ],
+) -> None:
+    """Comprueba si el código postal de una dirección es el correcto antes de enviar."""
+    state: State = ctx.obj
+    # "correcto": false es una respuesta válida: sale con 0.
+    emit(state, lambda: postal.check_address(state.client, direccion))
+
+
+@app.command()
+def destino(
+    ctx: typer.Context,
+    codigo_postal: Annotated[str, typer.Argument(help="CP de destino.")],
+    desde: Annotated[
+        str | None, typer.Option("--desde", help="CP de origen (por defecto, Península).")
+    ] = None,
+) -> None:
+    """Qué implica enviar a ese CP: territorio, impuesto y si hay aduana. Sin red."""
+    emit(ctx.obj, lambda: destino_mod.describe(codigo_postal, desde))
 
 
 # --- Puntos de atención -----------------------------------------------------------------------

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from . import config
+from . import config, hours
 from .errors import ApiChangedError, NotFoundError, UsageError
 from .http import Client
 
@@ -16,6 +16,9 @@ _PAQ = re.compile(r"^P[A-Z0-9]{22}$")
 _GENERIC = re.compile(r"^[A-Z0-9]{10,30}$")
 _S10_WEIGHTS = (8, 6, 4, 2, 3, 5, 9, 7)
 MAX_CODES = 50
+# Un envío sin entregar que pasa más de 2 días laborables (lunes a viernes) sin eventos se marca
+# como `parado`. Los festivos no se descuentan.
+STUCK_BUSINESS_HOURS = 48
 
 # País del operador postal de origen (sufijo de los códigos UPU S10). Lista corta: los más
 # habituales en envíos que llegan a España. Si no está, se devuelve solo el código ISO.
@@ -126,7 +129,48 @@ def _event(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def normalize(raw: dict[str, Any], code: str) -> dict[str, Any]:
+def business_hours_between(start: datetime, end: datetime) -> float:
+    """Horas entre dos momentos sin contar sábados ni domingos."""
+    if end <= start:
+        return 0.0
+    total = 0.0
+    cursor = start
+    while cursor < end:
+        next_day = (cursor + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        chunk_end = min(next_day, end)
+        if cursor.weekday() < 5:
+            total += (chunk_end - cursor).total_seconds() / 3600
+        cursor = chunk_end
+    return total
+
+
+def _local_naive_now() -> datetime:
+    # Las fechas de Correos son hora local española sin zona.
+    return hours.now().replace(tzinfo=None)
+
+
+def timing(
+    events: list[dict[str, Any]], delivered: bool, now: datetime | None = None
+) -> dict[str, Any]:
+    """Días en tránsito, horas sin movimiento y si el envío parece parado."""
+    dates = [datetime.fromisoformat(e["fecha"]) for e in events if e.get("fecha")]
+    if not dates:
+        return {"dias_en_transito": None, "horas_sin_movimiento": None, "parado": False}
+    now = now or _local_naive_now()
+    first, last = dates[0], dates[-1]
+    end = last if delivered else max(now, last)
+    result: dict[str, Any] = {
+        "dias_en_transito": round((end - first).total_seconds() / 86400, 1),
+        "horas_sin_movimiento": None,
+        "parado": False,
+    }
+    if not delivered:
+        result["horas_sin_movimiento"] = round(max(0.0, (now - last).total_seconds()) / 3600, 1)
+        result["parado"] = business_hours_between(last, now) > STUCK_BUSINESS_HOURS
+    return result
+
+
+def normalize(raw: dict[str, Any], code: str, now: datetime | None = None) -> dict[str, Any]:
     shipments = raw.get("shipment") if isinstance(raw, dict) else None
     if not isinstance(shipments, list):
         raise ApiChangedError()
@@ -162,6 +206,7 @@ def normalize(raw: dict[str, Any], code: str) -> dict[str, Any]:
         "resumen": last["resumen"] if last else None,
         "ultimo_evento": last["fecha"] if last else None,
         "entregado": delivered,
+        **timing(events, delivered, now),
         "aduanas": bool((shipment.get("customs") or {}).get("callCustoms")),
         "envios_asociados": [a for a in associated if a],
         "eventos": events,

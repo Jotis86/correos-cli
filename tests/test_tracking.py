@@ -119,3 +119,56 @@ def test_read_codes(tmp_path):
 def test_fetch_many_limit():
     with pytest.raises(UsageError):
         tracking.fetch_many(make_client(), ["RR123456785ES"] * (tracking.MAX_CODES + 1))
+
+
+# --- Envíos parados ---------------------------------------------------------------------------
+
+from datetime import datetime  # noqa: E402
+
+
+def _in_transit():
+    raw = fixture("envio_entregado.json")
+    # Último evento: jueves 09/04/2026 18:48:01
+    raw["shipment"][0]["events"] = raw["shipment"][0]["events"][:3]
+    return raw
+
+
+def test_timing_delivered():
+    result = tracking.normalize(fixture("envio_entregado.json"), CODE)
+    assert result["dias_en_transito"] == 5.1
+    assert result["horas_sin_movimiento"] is None
+    assert result["parado"] is False
+
+
+@pytest.mark.parametrize(
+    ("now", "stuck"),
+    [
+        (datetime(2026, 4, 10, 18, 0), False),  # viernes: un día
+        (datetime(2026, 4, 13, 10, 0), False),  # lunes: 87 h reales, 39 laborables
+        (datetime(2026, 4, 14, 19, 0), True),  # martes: 72 laborables
+    ],
+)
+def test_timing_stuck_skips_weekends(now, stuck):
+    result = tracking.normalize(_in_transit(), CODE, now=now)
+    assert result["entregado"] is False
+    assert result["parado"] is stuck
+    assert result["horas_sin_movimiento"] > 0
+
+
+def test_business_hours_between():
+    thursday = datetime(2026, 4, 9, 12, 0)
+    assert tracking.business_hours_between(thursday, thursday) == 0
+    assert tracking.business_hours_between(thursday, datetime(2026, 4, 10, 12, 0)) == 24
+    # De viernes 12:00 a lunes 12:00 solo cuentan 12 h del viernes y 12 h del lunes.
+    assert (
+        tracking.business_hours_between(datetime(2026, 4, 10, 12, 0), datetime(2026, 4, 13, 12, 0))
+        == 24
+    )
+
+
+def test_timing_without_dates():
+    assert tracking.timing([{"fecha": None}], False) == {
+        "dias_en_transito": None,
+        "horas_sin_movimiento": None,
+        "parado": False,
+    }
