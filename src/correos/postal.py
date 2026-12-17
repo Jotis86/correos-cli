@@ -128,6 +128,47 @@ def lookup(client: Client, query: str, *, limit: int = 5, detail: bool = False) 
     return payload
 
 
+REVERSE_MAX_CHECKS = 4
+
+
+def reverse(client: Client, lat: float, lon: float) -> dict[str, Any]:
+    """CP que contiene un punto.
+
+    `/postalcodes` devuelve los CP de alrededor con el del propio punto primero (visto en Vigo,
+    Madrid y Barcelona). Se confirma con el contorno; si el primero no lo contiene, se prueban
+    los siguientes hasta `REVERSE_MAX_CHECKS`.
+    """
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise UsageError("coordenadas fuera de rango")
+    around = nuclei(client, lat, lon)
+    candidates = list(dict.fromkeys(n["codigo_postal"] for n in around if n["codigo_postal"]))
+    if not candidates:
+        raise NotFoundError("Correos no tiene códigos postales para ese punto")
+    chosen, verified = candidates[0], False
+    for cp in candidates[:REVERSE_MAX_CHECKS]:
+        try:
+            inside = rings_contain(polygon(client, cp), lon, lat)
+        except NotFoundError:
+            continue
+        if inside:
+            chosen, verified = cp, True
+            break
+    own = [n for n in around if n["codigo_postal"] == chosen]
+    first = own[0] if own else {}
+    return {
+        "consulta": {"lat": lat, "lon": lon},
+        "codigo_postal": chosen,
+        "verificado": verified,
+        "municipio": first.get("municipio"),
+        "provincia": first.get("provincia"),
+        "comunidad": first.get("comunidad"),
+        "lat": lat,
+        "lon": lon,
+        "nucleos": own,
+        "cercanos": [c for c in candidates if c != chosen],
+    }
+
+
 def postal_code_card(client: Client, cp: str) -> dict[str, Any]:
     cp = require_postal_code(cp)
     point = locate(client, cp)

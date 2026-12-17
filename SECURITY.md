@@ -10,13 +10,20 @@ códigos de envío ni datos personales en un issue.
 
 ## Datos locales
 
-`correos watch` guarda en `~/.local/state/correos-cli/watch.json` el código de cada envío vigilado
-y su último estado. Bórralo cuando quieras; no lo subas a Git ni lo adjuntes a issues.
+En `~/.local/state/correos-cli/` (o `$CORREOS_STATE_DIR`):
+
+- `envios.json`: tu lista de `mis-envios` (códigos y nombres que les pongas).
+- `watch.json`: el último estado visto de cada envío vigilado.
+
+Bórralos cuando quieras; no los subas a Git ni los adjuntes a issues.
 
 ## Alcance
 
 - No se envía nada a terceros más allá de la consulta a Correos.
-- `watch --webhook` envía el estado del envío (código, fase y último evento) a la URL que indiques;
-  úsalo solo con un endpoint de confianza.
+- Los avisos de `watch` (`--webhook`, `--ntfy`, `--telegram`) envían el código, el nombre que le
+  pusiste y el último estado al servicio que elijas. Úsalos solo con servicios de confianza.
+- Los temas de ntfy.sh son públicos: cualquiera que adivine el nombre lee los mensajes. Usa uno
+  largo y aleatorio, o tu propio servidor.
+- El token de Telegram se lee de `CORREOS_TELEGRAM_TOKEN`; el CLI no lo guarda ni lo imprime.
 - El MCP es de solo lectura.
 - Este proyecto no está afiliado a Correos.

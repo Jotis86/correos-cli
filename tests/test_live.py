@@ -31,3 +31,19 @@ def test_offices_fields(client):
 
 def test_polygon(client):
     assert postal.zone(client, "36201")["geometry"]["type"] in ("Polygon", "MultiPolygon")
+
+
+def test_reverse_postal_code(client):
+    result = postal.reverse(client, 40.4169, -3.7035)
+    assert result["codigo_postal"] == "28013"
+    assert result["verificado"] is True
+
+
+def test_nearby(client):
+    result = places.nearby(client, lugar="36201")
+    assert {r["categoria"] for r in result["resultados"]} == {
+        "oficina",
+        "citypaq",
+        "punto",
+        "buzon",
+    }

@@ -98,3 +98,24 @@ def test_fetch_many_mixes_found_and_missing():
     assert result["encontrados"] == 1
     assert result["entregados"] == 1
     assert [r["encontrado"] for r in result["envios"]] == [True, False, False]
+
+
+def test_country_name():
+    assert tracking.validate("LX123456785CN")["pais_origen_nombre"] == "China"
+    assert tracking.validate("RR123456785ZZ")["pais_origen_nombre"] is None
+
+
+def test_read_codes(tmp_path):
+    text = "# mis envíos\nPQ0TST0000000000000001X,zapatillas\n\n rr123456785es ; regalo\nPQ0TST0000000000000001X\n"
+    assert tracking.read_codes(None, text) == [CODE, "RR123456785ES"]
+    path = tmp_path / "codigos.txt"
+    path.write_text(text)
+    assert tracking.read_codes(path) == [CODE, "RR123456785ES"]
+    assert tracking.read_codes(None) == []
+    with pytest.raises(UsageError):
+        tracking.read_codes(tmp_path / "no-existe.txt")
+
+
+def test_fetch_many_limit():
+    with pytest.raises(UsageError):
+        tracking.fetch_many(make_client(), ["RR123456785ES"] * (tracking.MAX_CODES + 1))

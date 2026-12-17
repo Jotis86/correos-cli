@@ -1,4 +1,4 @@
-"""Salida: JSON (defecto) o tabla de texto para leer a mano. Sin dependencias extra."""
+"""Salida: JSON (defecto), tabla de texto o GeoJSON. Sin dependencias extra."""
 
 from __future__ import annotations
 
@@ -6,12 +6,26 @@ import json
 import unicodedata
 from typing import Any
 
+from .errors import UsageError
+
+FORMATS = ("json", "table", "geojson")
+
 DEFAULT_COLUMNS = {
     "eventos": ["fecha", "estado", "resumen", "detalle"],
     "envios": ["codigo", "estado", "resumen", "ultimo_evento"],
-    "oficinas": ["distancia_m", "nombre", "direccion", "abierta_ahora", "sabado", "telefono"],
-    "puntos": ["distancia_m", "nombre", "tipo", "direccion", "abierta_ahora", "sabado"],
+    "mis_envios": ["nombre", "codigo", "estado", "resumen", "ultimo_evento"],
+    "oficinas": [
+        "distancia_m",
+        "nombre",
+        "direccion",
+        "abierta_ahora",
+        "cierra_en_min",
+        "sabado",
+        "telefono",
+    ],
+    "puntos": ["distancia_m", "nombre", "tipo", "direccion", "abierta_ahora", "cierra_en_min"],
     "citypaq": ["distancia_m", "id", "nombre", "direccion", "24h", "abierta_ahora"],
+    "cerca": ["categoria", "distancia_m", "nombre", "direccion", "abierta_ahora", "cierra_en_min"],
     "buzones": ["distancia_m", "id", "direccion", "detalle"],
     "cp": ["codigo_postal", "direccion", "municipio", "provincia"],
     "nucleos": ["codigo_postal", "nucleo", "tipo_nucleo", "municipio", "provincia"],
@@ -56,6 +70,8 @@ def table(rows: list[dict[str, Any]], columns: list[str]) -> str:
 
 
 def _get(row: dict[str, Any], column: str) -> Any:
+    if column == "estado" and row.get("encontrado") is False:
+        return "NO ENCONTRADO"
     if column == "sabado":
         return (row.get("horario") or {}).get("sabado")
     return row.get(column)
@@ -64,6 +80,10 @@ def _get(row: dict[str, Any], column: str) -> Any:
 def _pick(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], str] | None:
     if "resultados" in payload and "tipo" in payload:
         return payload["resultados"], payload["tipo"]
+    if "mis_envios" in payload:
+        return payload["mis_envios"], "mis_envios"
+    if "quitados" in payload:
+        return payload["quitados"], "mis_envios"
     if "envios" in payload:
         return payload["envios"], "envios"
     if "eventos" in payload:
@@ -92,15 +112,48 @@ def render_table(payload: Any, fields: str | None = None) -> str:
         header.append(
             f"{payload.get('codigo')}  ·  {payload.get('estado')}  ·  {payload.get('resumen')}"
         )
-    elif kind in ("oficinas", "puntos", "citypaq", "buzones"):
+    elif kind in ("oficinas", "puntos", "citypaq", "buzones", "cerca"):
         place = payload.get("lugar") or {}
         where = place.get("texto") or f"{place.get('lat')},{place.get('lon')}"
-        header.append(f"{payload.get('count')} {kind} cerca de {where}")
+        label = "lo más cercano a" if kind == "cerca" else f"{kind} cerca de"
+        header.append(f"{payload.get('count')} {label} {where}")
+        if payload.get("abierta_a"):
+            header.append(f"abiertas el {payload['abierta_a'][:16].replace('T', ' a las ')}")
     body = table(rows, columns)
     return "\n\n".join([*header, body]) if header else body
+
+
+def _point(row: dict[str, Any]) -> dict[str, Any] | None:
+    lat, lon = row.get("lat"), row.get("lon")
+    if lat is None or lon is None:
+        return None
+    return {
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": [lon, lat]},
+        "properties": {k: v for k, v in row.items() if k not in ("lat", "lon")},
+    }
+
+
+def to_geojson(payload: Any) -> dict[str, Any]:
+    """Resultados con coordenadas -> FeatureCollection. `zona` ya es un Feature."""
+    if isinstance(payload, dict) and payload.get("type") in ("Feature", "FeatureCollection"):
+        return payload
+    rows = payload.get("resultados") if isinstance(payload, dict) else None
+    if isinstance(payload, dict) and rows is None and payload.get("lat") is not None:
+        rows = [payload]
+    features = [f for f in (_point(r) for r in rows or []) if f]
+    if not features:
+        raise UsageError("--format geojson solo vale para resultados con coordenadas")
+    collection: dict[str, Any] = {"type": "FeatureCollection", "features": features}
+    place = payload.get("lugar") if isinstance(payload, dict) else None
+    if isinstance(place, dict):
+        collection["lugar"] = place
+    return collection
 
 
 def render(payload: Any, fmt: str = "json", fields: str | None = None) -> str:
     if fmt == "table":
         return render_table(payload, fields)
+    if fmt == "geojson":
+        return render_json(to_geojson(payload))
     return render_json(payload)

@@ -129,3 +129,76 @@ def test_internal_error_is_json(monkeypatch):
     assert result.exit_code == 1
     assert "secreto" not in result.stderr
     assert json.loads(result.stderr)["error"]["type"] == "internal"
+
+
+# --- v0.2 -------------------------------------------------------------------------------------
+
+
+def test_seguir_file_and_stdin(tmp_path):
+    path = tmp_path / "c.txt"
+    path.write_text(f"{CODE},zapas\n")
+    result = run("seguir", "--file", str(path))
+    assert result.exit_code == 0
+    assert json.loads(result.stdout)["count"] == 1
+    piped = runner.invoke(
+        cli.app, ["seguir", "-f", "-"], input=f"{CODE}\nPQ0000000000000000000000X\n"
+    )
+    assert json.loads(piped.stdout)["count"] == 2
+    assert run("seguir").exit_code == 2
+    assert run("seguir", "--file", str(tmp_path / "nada")).exit_code == 2
+
+
+def test_mis_envios_flow():
+    assert (
+        json.loads(run("mis-envios", "add", CODE, "-n", "zapatillas").stdout)["accion"] == "anadido"
+    )
+    run("mis-envios", "add", "RR123456785ES")
+    local = json.loads(run("mis-envios", "--local").stdout)
+    assert local["count"] == 2
+    table = run("--format", "table", "mis-envios")
+    assert "zapatillas" in table.stdout and "NO ENCONTRADO" in table.stdout
+    assert run("mis-envios", "add", "XX").exit_code == 2
+    assert run("mis-envios", "rm", "nada").exit_code == 4
+    watched = run("watch", "--todos", "--once")
+    assert watched.exit_code == 0
+    assert json.loads(watched.stdout.splitlines()[0])["nombre"] == "zapatillas"
+    assert "not_found" in watched.stderr
+    cleaned = json.loads(run("mis-envios", "limpiar").stdout)
+    assert cleaned["count"] == 1
+    assert run("mis-envios", "rm", "RR123456785ES").exit_code == 0
+    assert run("watch", "--todos").exit_code == 2  # lista vacía
+    assert run("mis-envios", "--idioma", "fr").exit_code == 2
+
+
+def test_watch_argument_rules():
+    assert run("watch").exit_code == 2
+    assert run("watch", CODE, "--todos").exit_code == 2
+    assert run("watch", CODE, "--once", "--ntfy", "tema raro!").exit_code == 2
+    assert run("watch", CODE, "--once", "--telegram").exit_code == 2
+    assert run("watch", "PQ0000000000000000000000X", "--once").exit_code == 4
+
+
+def test_cp_reverse_and_errors():
+    result = run("cp", "--lat", "42.235754", "--lon", "-8.71979")
+    assert json.loads(result.stdout)["verificado"] is True
+    assert run("cp").exit_code == 2
+    assert run("cp", "--lat", "1").exit_code == 2
+    assert run("cp", "x", "--lat", "1", "--lon", "2").exit_code == 2
+
+
+def test_cerca_and_time_filters():
+    table = run("--format", "table", "cerca", "36201")
+    assert table.exit_code == 0 and "lo más cercano" in table.stdout
+    assert run("cerca", "36201", "--abierta-ahora").exit_code == 0
+    filtered = run("--format", "table", "oficinas", "36201", "--abierta-a", "sábado 10:00")
+    assert filtered.exit_code == 0 and "abiertas el" in filtered.stdout
+    assert run("puntos", "36201", "--cierra-despues", "19:00").exit_code == 0
+    assert run("oficinas", "36201", "--abierta-a", "luna 9").exit_code == 2
+
+
+def test_geojson_format():
+    result = run("--format", "geojson", "buzones", "36201")
+    assert json.loads(result.stdout)["type"] == "FeatureCollection"
+    assert run("--format", "geojson", "seguir", CODE).exit_code == 2
+    zone = run("--format", "geojson", "zona", "36201")
+    assert json.loads(zone.stdout)["type"] == "Feature"

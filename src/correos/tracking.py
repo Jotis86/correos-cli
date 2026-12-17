@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from . import config
@@ -14,6 +15,25 @@ _S10 = re.compile(r"^([A-Z]{2})(\d{8})(\d)([A-Z]{2})$")
 _PAQ = re.compile(r"^P[A-Z0-9]{22}$")
 _GENERIC = re.compile(r"^[A-Z0-9]{10,30}$")
 _S10_WEIGHTS = (8, 6, 4, 2, 3, 5, 9, 7)
+MAX_CODES = 50
+
+# País del operador postal de origen (sufijo de los códigos UPU S10). Lista corta: los más
+# habituales en envíos que llegan a España. Si no está, se devuelve solo el código ISO.
+COUNTRIES = {
+    "AE": "Emiratos Árabes Unidos", "AR": "Argentina", "AT": "Austria", "AU": "Australia",
+    "BE": "Bélgica", "BG": "Bulgaria", "BR": "Brasil", "CA": "Canadá", "CH": "Suiza",
+    "CL": "Chile", "CN": "China", "CO": "Colombia", "CY": "Chipre", "CZ": "Chequia",
+    "DE": "Alemania", "DK": "Dinamarca", "EE": "Estonia", "ES": "España", "FI": "Finlandia",
+    "FR": "Francia", "GB": "Reino Unido", "GR": "Grecia", "HK": "Hong Kong", "HR": "Croacia",
+    "HU": "Hungría", "ID": "Indonesia", "IE": "Irlanda", "IL": "Israel", "IN": "India",
+    "IT": "Italia", "JP": "Japón", "KR": "Corea del Sur", "LT": "Lituania", "LU": "Luxemburgo",
+    "LV": "Letonia", "MA": "Marruecos", "MT": "Malta", "MX": "México", "MY": "Malasia",
+    "NL": "Países Bajos", "NO": "Noruega", "NZ": "Nueva Zelanda", "PE": "Perú",
+    "PH": "Filipinas", "PL": "Polonia", "PT": "Portugal", "RO": "Rumanía", "SE": "Suecia",
+    "SG": "Singapur", "SI": "Eslovenia", "SK": "Eslovaquia", "TH": "Tailandia",
+    "TR": "Turquía", "TW": "Taiwán", "UA": "Ucrania", "US": "Estados Unidos",
+    "UY": "Uruguay", "VE": "Venezuela", "VN": "Vietnam", "ZA": "Sudáfrica",
+}  # fmt: skip
 
 
 def clean(code: str) -> str:
@@ -42,6 +62,7 @@ def validate(code: str) -> dict[str, Any]:
         result["formato"] = "upu_s10"
         expected = _s10_check_digit(match.group(2))
         result["pais_origen"] = match.group(4)
+        result["pais_origen_nombre"] = COUNTRIES.get(match.group(4))
         if int(match.group(3)) != expected:
             result["motivo"] = f"dígito de control incorrecto (debería ser {expected})"
             return result
@@ -55,6 +76,26 @@ def validate(code: str) -> dict[str, Any]:
         return result
     result["motivo"] = "debe tener entre 10 y 30 letras o números"
     return result
+
+
+def read_codes(path: Path | None, text: str | None = None) -> list[str]:
+    """Códigos de un fichero (o de `text`): uno por línea, '#' comenta, admite 'código,nombre'."""
+    if text is None:
+        if path is None:
+            return []
+        try:
+            text = path.expanduser().read_text("utf-8")
+        except OSError as exc:
+            raise UsageError(f"no se puede leer {path}: {exc.strerror}") from exc
+    codes = []
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        code = clean(re.split(r"[,;\t]", line, maxsplit=1)[0])
+        if code and code not in codes:
+            codes.append(code)
+    return codes
 
 
 def _iso(date: str | None, time: str | None) -> str | None:
@@ -143,6 +184,8 @@ def fetch(client: Client, code: str, language: str = "ES") -> dict[str, Any]:
 
 
 def fetch_many(client: Client, codes: list[str], language: str = "ES") -> dict[str, Any]:
+    if len(codes) > MAX_CODES:
+        raise UsageError(f"como mucho {MAX_CODES} códigos por consulta, para no saturar Correos")
     results: list[dict[str, Any]] = []
     for code in codes:
         try:

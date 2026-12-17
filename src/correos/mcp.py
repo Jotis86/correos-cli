@@ -8,7 +8,7 @@ from __future__ import annotations
 import sys
 from typing import Any
 
-from . import config, places, postal, tracking
+from . import config, places, postal, shipments, tracking
 from .errors import CorreosError
 from .http import Client
 
@@ -59,9 +59,27 @@ def _build() -> Any:
         return tracking.validate(codigo)
 
     @server.tool()
-    def correos_codigo_postal(consulta: str, detalle: bool = False) -> dict[str, Any]:
-        """CP de una dirección española, o ficha (municipio, provincia, núcleos) de un CP."""
-        return _safe(lambda: postal.lookup(_client(), consulta, detail=detalle))
+    def correos_codigo_postal(
+        consulta: str | None = None,
+        lat: float | None = None,
+        lon: float | None = None,
+        detalle: bool = False,
+    ) -> dict[str, Any]:
+        """CP de una dirección española o de unas coordenadas (lat/lon), o ficha de un CP."""
+        if lat is not None and lon is not None:
+            return _safe(lambda: postal.reverse(_client(), lat, lon))
+        return _safe(lambda: postal.lookup(_client(), consulta or "", detail=detalle))
+
+    @server.tool()
+    def correos_mis_envios() -> dict[str, Any]:
+        """Estado de los envíos que el usuario guardó con `correos mis-envios add`."""
+        store = shipments.ShipmentList(config.default_state_dir())
+        return _safe(lambda: shipments.status(_client(), store))
+
+    @server.tool()
+    def correos_cerca(lugar: str, abierta_ahora: bool = False) -> dict[str, Any]:
+        """La oficina, Citypaq, punto de recogida y buzón más cercanos a un CP o dirección."""
+        return _safe(lambda: places.nearby(_client(), lugar=lugar, open_now=abierta_ahora))
 
     @server.tool()
     def correos_zona(
@@ -80,9 +98,14 @@ def _build() -> Any:
         abierta_ahora: bool = False,
         sabado: bool = False,
         cita_previa: bool = False,
+        abierta_a: str | None = None,
+        cierra_despues: str | None = None,
         limit: int = 10,
     ) -> dict[str, Any]:
-        """Oficinas de Correos cerca de un CP o dirección, con horario y si están abiertas."""
+        """Oficinas de Correos cerca de un CP o dirección, con horario y si están abiertas.
+
+        abierta_a: momento como 'sábado 11:00' o 'mañana 9:30'. cierra_despues: hora 'HH:MM'.
+        """
         return _safe(
             lambda: places.search(
                 _client(),
@@ -91,6 +114,8 @@ def _build() -> Any:
                 open_now=abierta_ahora,
                 saturday=sabado,
                 appointment=cita_previa,
+                abierta_a=abierta_a,
+                cierra_despues=cierra_despues,
                 limit=_limit(limit, 10),
             )
         )

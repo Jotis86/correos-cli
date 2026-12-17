@@ -6,13 +6,15 @@ Códigos de salida: 0 éxito, 1 interno, 2 uso, 4 no encontrado, 5 Correos no di
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Annotated, Any, NoReturn
 
 import typer
 
-from . import config, package_version, places, postal, tracking, views
+from . import config, notify, package_version, places, postal, shipments, tracking, views
 from . import watch as watch_mod
 from .errors import CorreosError, InternalError, NotFoundError, UsageError
 from .http import Client
@@ -70,7 +72,7 @@ def _version(value: bool) -> None:
 def _root(
     ctx: typer.Context,
     output_format: Annotated[
-        str, typer.Option("--format", help="json (defecto) o table.")
+        str, typer.Option("--format", help="json (defecto), table o geojson.")
     ] = "json",
     fields: Annotated[
         str | None, typer.Option("--fields", help="Columnas para --format table, por comas.")
@@ -83,25 +85,48 @@ def _root(
         typer.Option("--version", callback=_version, is_eager=True, help="Muestra la versión."),
     ] = False,
 ) -> None:
-    if output_format not in ("json", "table"):
-        fail(UsageError("--format debe ser json o table"))
+    if output_format not in views.FORMATS:
+        fail(UsageError("--format debe ser json, table o geojson"))
     ctx.obj = State(timeout=timeout, output_format=output_format, fields=fields)
 
 
 # --- Envíos ----------------------------------------------------------------------------------
 
 
+def _check_language(idioma: str) -> None:
+    if idioma.upper() not in ("ES", "EN"):
+        fail(UsageError("--idioma debe ser ES o EN"))
+
+
 @app.command()
 def seguir(
     ctx: typer.Context,
-    codigos: Annotated[list[str], typer.Argument(help="Uno o varios códigos de envío.")],
+    codigos: Annotated[
+        list[str] | None, typer.Argument(help="Uno o varios códigos de envío.")
+    ] = None,
+    file: Annotated[
+        Path | None,
+        typer.Option(
+            "--file", "-f", help="Fichero con un código por línea ('-' para stdin). Máximo 50."
+        ),
+    ] = None,
     idioma: Annotated[str, typer.Option("--idioma", help="ES o EN.")] = "ES",
 ) -> None:
     """Estado y eventos de uno o varios envíos."""
     state: State = ctx.obj
-    if idioma.upper() not in ("ES", "EN"):
-        fail(UsageError("--idioma debe ser ES o EN"))
-    if len(codigos) == 1:
+    _check_language(idioma)
+    try:
+        from_file = (
+            tracking.read_codes(None, sys.stdin.read())
+            if file is not None and str(file) == "-"
+            else tracking.read_codes(file)
+        )
+    except UsageError as error:
+        fail(error)
+    codigos = list(dict.fromkeys([*(codigos or []), *from_file]))
+    if not codigos:
+        fail(UsageError("indica al menos un código, o --file"))
+    if len(codigos) == 1 and file is None:
         emit(state, lambda: tracking.fetch(state.client, codigos[0], idioma))
         return
     payload = emit(state, lambda: tracking.fetch_many(state.client, codigos, idioma))
@@ -126,46 +151,155 @@ def validar(
 @app.command()
 def watch(
     ctx: typer.Context,
-    codigo: Annotated[str, typer.Argument(help="Código de envío.")],
+    codigo: Annotated[
+        str | None, typer.Argument(help="Código de envío (o --todos).", show_default=False)
+    ] = None,
+    todos: Annotated[
+        bool, typer.Option("--todos", help="Vigila todos los envíos de `mis-envios`.")
+    ] = False,
     intervalo: Annotated[
         str, typer.Option("--intervalo", help="Cada cuánto consultar: 900, 15m, 1h. Mínimo 5m.")
     ] = "15m",
     webhook: Annotated[
-        str | None, typer.Option("--webhook", help="URL a la que hacer POST con cada cambio.")
+        str | None,
+        typer.Option("--webhook", help="URL a la que hacer POST (JSON) con cada cambio."),
     ] = None,
+    ntfy: Annotated[
+        str | None, typer.Option("--ntfy", help="Tema de ntfy.sh, o URL completa de tu servidor.")
+    ] = None,
+    telegram: Annotated[
+        bool,
+        typer.Option(
+            "--telegram",
+            help=f"Aviso por Telegram (usa {notify.TELEGRAM_TOKEN_ENV} y {notify.TELEGRAM_CHAT_ENV}).",
+        ),
+    ] = False,
+    notificar: Annotated[
+        bool, typer.Option("--notificar", help="Notificación de escritorio (macOS o notify-send).")
+    ] = False,
     once: Annotated[
         bool, typer.Option("--once", help="Una sola comprobación (para cron). Sale siempre.")
     ] = False,
     tras_entrega: Annotated[
-        bool, typer.Option("--seguir-tras-entrega", help="No parar cuando se entregue.")
+        bool, typer.Option("--seguir-tras-entrega", help="Sigue consultando los ya entregados.")
     ] = False,
     idioma: Annotated[str, typer.Option("--idioma", help="ES o EN.")] = "ES",
 ) -> None:
-    """Vigila un envío y escribe una línea JSON cada vez que cambia."""
+    """Vigila envíos y escribe una línea JSON (y avisa) cada vez que cambian.
+
+    Con un código, para cuando se entrega. Con --todos no para: relee tu lista en cada vuelta.
+    """
     state: State = ctx.obj
-    store = watch_mod.StateStore(config.default_state_dir())
+    _check_language(idioma)
+    if bool(codigo) == todos:
+        fail(UsageError("indica un código o --todos (uno de los dos)"))
+    directory = config.default_state_dir()
+    store = watch_mod.StateStore(directory)
+    my_list = shipments.ShipmentList(directory)
+
+    def targets() -> list[watch_mod.Target]:
+        if todos:
+            return [(i["codigo"], i.get("nombre")) for i in my_list.load()]
+        code = tracking.clean(codigo or "")
+        return [(code, my_list.names().get(code))]
+
+    def report(error: CorreosError) -> None:
+        typer.echo(views.render_line(error.to_payload()), err=True)
+
     try:
-        url = watch_mod.check_webhook(webhook)
-        if once:
-            event = watch_mod.check_once(state.client, codigo, store, webhook=url, language=idioma)
-            typer.echo(views.render_line(event))
-            return
-        seconds = watch_mod.parse_interval(intervalo)
+        notifiers = notify.configure(
+            webhook=webhook, ntfy=ntfy, telegram=telegram, desktop=notificar
+        )
+        seconds = None if once else watch_mod.parse_interval(intervalo)
+        if todos and not targets():
+            raise UsageError("tu lista está vacía; añade envíos con: correos mis-envios add CÓDIGO")
         watch_mod.run(
             state.client,
-            codigo,
+            targets,
             store,
-            interval=seconds,
-            webhook=url,
+            interval=seconds or 0,
+            notifiers=notifiers,
             language=idioma,
-            stop_when_delivered=not tras_entrega,
+            stop_when_all_delivered=not todos and not tras_entrega,
+            skip_delivered=not tras_entrega,
+            tolerate_not_found=todos,
+            max_rounds=1 if once else None,
+            # En --once se escriben todas las comprobaciones, cambien o no.
             emit=lambda e: typer.echo(views.render_line(e)),
-            on_error=lambda e: typer.echo(views.render_line(e.to_payload()), err=True),
+            on_error=report,
         )
     except CorreosError as error:
         fail(error)
     except KeyboardInterrupt:
         raise typer.Exit(130) from None
+
+
+# --- Mis envíos -------------------------------------------------------------------------------
+
+mis_envios_app = typer.Typer(
+    help="Tu lista local de envíos, con nombre. Sin subcomando: estado de todos.",
+    invoke_without_command=True,
+    no_args_is_help=False,
+)
+app.add_typer(mis_envios_app, name="mis-envios")
+
+
+def _my_list() -> shipments.ShipmentList:
+    return shipments.ShipmentList(config.default_state_dir())
+
+
+@mis_envios_app.callback()
+def mis_envios(
+    ctx: typer.Context,
+    local: Annotated[
+        bool, typer.Option("--local", help="Solo la lista guardada, sin consultar a Correos.")
+    ] = False,
+    idioma: Annotated[str, typer.Option("--idioma", help="ES o EN.")] = "ES",
+) -> None:
+    if ctx.invoked_subcommand is not None:
+        return
+    state: State = ctx.obj
+    _check_language(idioma)
+    store = _my_list()
+    if local:
+        items = store.load()
+        emit(state, lambda: {"mis_envios": items, "count": len(items)})
+        return
+    emit(state, lambda: shipments.status(state.client, store, idioma))
+
+
+@mis_envios_app.command("add")
+def mis_envios_add(
+    ctx: typer.Context,
+    codigo: Annotated[str, typer.Argument(help="Código de envío.")],
+    nombre: Annotated[
+        str | None, typer.Option("--nombre", "-n", help="Nombre para reconocerlo.")
+    ] = None,
+) -> None:
+    """Añade un envío (o le cambia el nombre si ya estaba)."""
+    emit(ctx.obj, lambda: _my_list().add(codigo, nombre))
+
+
+@mis_envios_app.command("rm")
+def mis_envios_rm(
+    ctx: typer.Context,
+    codigo: Annotated[str, typer.Argument(help="Código o nombre del envío.")],
+) -> None:
+    """Quita un envío de la lista."""
+    emit(ctx.obj, lambda: _my_list().remove(codigo))
+
+
+@mis_envios_app.command("limpiar")
+def mis_envios_limpiar(
+    ctx: typer.Context,
+    no_encontrados: Annotated[
+        bool,
+        typer.Option("--no-encontrados", help="Quita también los que Correos ya no conoce."),
+    ] = False,
+) -> None:
+    """Quita de la lista los envíos entregados."""
+    state: State = ctx.obj
+    emit(state, lambda: shipments.clean_up(state.client, _my_list(), not_found=no_encontrados))
 
 
 # --- Códigos postales -------------------------------------------------------------------------
@@ -174,14 +308,28 @@ def watch(
 @app.command()
 def cp(
     ctx: typer.Context,
-    consulta: Annotated[str, typer.Argument(help="Una dirección, o un CP para ver su ficha.")],
+    consulta: Annotated[
+        str | None,
+        typer.Argument(help="Una dirección, o un CP para ver su ficha.", show_default=False),
+    ] = None,
+    lat: Annotated[float | None, typer.Option("--lat", help="Latitud: CP de ese punto.")] = None,
+    lon: Annotated[float | None, typer.Option("--lon", help="Longitud.")] = None,
     limit: Annotated[int, typer.Option("--limit", help="Máximo de sugerencias.")] = 5,
     detalle: Annotated[
         bool, typer.Option("--detalle", help="Añade municipio y núcleos de población.")
     ] = False,
 ) -> None:
-    """Código postal de una dirección, o ficha de un código postal."""
+    """Código postal de una dirección o de unas coordenadas, o ficha de un código postal."""
     state: State = ctx.obj
+    if (lat is None) != (lon is None):
+        fail(UsageError("--lat y --lon van juntos"))
+    if lat is not None and lon is not None:
+        if consulta:
+            fail(UsageError("usa una consulta o --lat/--lon, no los dos"))
+        emit(state, lambda: postal.reverse(state.client, lat, lon))
+        return
+    if not consulta:
+        fail(UsageError("indica una dirección, un CP o --lat/--lon"))
     emit(state, lambda: postal.lookup(state.client, consulta, limit=limit, detail=detalle))
 
 
@@ -225,6 +373,14 @@ LimitOpt = Annotated[int, typer.Option("--limit", help="Máximo de resultados.")
 RadioOpt = Annotated[int | None, typer.Option("--radio", help="Distancia máxima en metros.")]
 OpenOpt = Annotated[bool, typer.Option("--abierta-ahora", help="Solo abiertas ahora.")]
 SatOpt = Annotated[bool, typer.Option("--sabado", help="Solo las que abren el sábado.")]
+AtOpt = Annotated[
+    str | None,
+    typer.Option("--abierta-a", help="Abiertas en ese momento: 'sábado 11:00', 'mañana 9:30'."),
+]
+CloseOpt = Annotated[
+    str | None,
+    typer.Option("--cierra-despues", help="Que sigan abiertas después de esa hora: '20:00'."),
+]
 
 
 def _where(lugar: str | None, cp_value: str | None) -> str | None:
@@ -259,6 +415,8 @@ def oficinas(
     cita_previa: Annotated[
         bool, typer.Option("--cita-previa", help="Solo las que dan cita previa.")
     ] = False,
+    abierta_a: AtOpt = None,
+    cierra_despues: CloseOpt = None,
     radio: RadioOpt = None,
     limit: LimitOpt = 10,
 ) -> None:
@@ -272,6 +430,8 @@ def oficinas(
         open_now=abierta_ahora,
         saturday=sabado,
         appointment=cita_previa,
+        abierta_a=abierta_a,
+        cierra_despues=cierra_despues,
         radius_m=radio,
         limit=limit,
     )
@@ -286,6 +446,8 @@ def puntos(
     lon: LonOpt = None,
     abierta_ahora: OpenOpt = False,
     sabado: SatOpt = False,
+    abierta_a: AtOpt = None,
+    cierra_despues: CloseOpt = None,
     radio: RadioOpt = None,
     limit: LimitOpt = 10,
 ) -> None:
@@ -298,6 +460,8 @@ def puntos(
         lon=lon,
         open_now=abierta_ahora,
         saturday=sabado,
+        abierta_a=abierta_a,
+        cierra_despues=cierra_despues,
         radius_m=radio,
         limit=limit,
     )
@@ -318,6 +482,8 @@ def citypaq(
             "--incluir-privados", help="Incluye taquillas en centros de trabajo (no públicas)."
         ),
     ] = False,
+    abierta_a: AtOpt = None,
+    cierra_despues: CloseOpt = None,
     radio: RadioOpt = None,
     limit: LimitOpt = 10,
 ) -> None:
@@ -331,6 +497,8 @@ def citypaq(
         open_now=abierta_ahora,
         saturday=sabado,
         include_private=incluir_privados,
+        abierta_a=abierta_a,
+        cierra_despues=cierra_despues,
         radius_m=radio,
         limit=limit,
     )
@@ -355,6 +523,24 @@ def buzones(
         lon=lon,
         radius_m=radio,
         limit=limit,
+    )
+
+
+@app.command()
+def cerca(
+    ctx: typer.Context,
+    lugar: Lugar = None,
+    cp_value: CpOpt = None,
+    lat: LatOpt = None,
+    lon: LonOpt = None,
+    abierta_ahora: OpenOpt = False,
+) -> None:
+    """Lo más cercano de cada tipo: oficina, Citypaq, punto y buzón (una sola consulta)."""
+    state: State = ctx.obj
+    where = _where(lugar, cp_value)
+    emit(
+        state,
+        lambda: places.nearby(state.client, lugar=where, lat=lat, lon=lon, open_now=abierta_ahora),
     )
 
 

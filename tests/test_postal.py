@@ -112,3 +112,27 @@ def test_rings_to_geometry_with_hole_and_parts():
     assert postal.rings_contain(rings, 22, 2)
     # Solo anillos antihorarios: se tratan como exteriores.
     assert postal.rings_to_geometry([hole])["type"] == "Polygon"
+
+
+def test_reverse_verified_inside():
+    result = postal.reverse(make_client(), 42.235754, -8.71979)
+    assert result["codigo_postal"] == "36201"
+    assert result["verificado"] is True
+    assert result["municipio"] == "VIGO"
+    assert "36202" in result["cercanos"]
+
+
+def test_reverse_unverified_falls_back_to_first():
+    result = postal.reverse(make_client(), 42.2254, -8.7537)
+    assert result["codigo_postal"] == "36201"
+    assert result["verificado"] is False
+
+
+def test_reverse_errors():
+    import httpx
+
+    with pytest.raises(UsageError):
+        postal.reverse(make_client(), 99, 0)
+    empty = make_client(lambda r: httpx.Response(200, json={"postalCodes": []}))
+    with pytest.raises(NotFoundError):
+        postal.reverse(empty, 42.0, -8.0)

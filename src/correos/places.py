@@ -6,9 +6,10 @@ con funciones puras.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
-from . import config, postal
+from . import config, hours, postal
 from .errors import ApiChangedError, NotFoundError, UsageError
 from .http import Client
 
@@ -40,9 +41,13 @@ def _hours(raw: dict[str, Any] | None) -> dict[str, str | None]:
     return hours
 
 
+def _text(value: Any) -> str | None:
+    return str(value).strip() or None if value is not None else None
+
+
 def _base(raw: dict[str, Any]) -> dict[str, Any]:
     return {
-        "direccion": raw.get("address"),
+        "direccion": _text(raw.get("address")),
         "codigo_postal": raw.get("postalCode"),
         "municipio": raw.get("cityName"),
         "provincia": raw.get("provinceName"),
@@ -94,7 +99,7 @@ def _mailbox(raw: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": raw.get("mailboxId"),
         **_base(raw),
-        "detalle": raw.get("addressExt"),
+        "detalle": _text(raw.get("addressExt")),
         "activo": raw.get("active"),
     }
 
@@ -148,6 +153,18 @@ def normalize(others: dict[str, Any], kind: str) -> list[dict[str, Any]]:
     return rows
 
 
+def annotate(items: list[dict[str, Any]], moment: datetime) -> list[dict[str, Any]]:
+    """Añade `cierra_en_min` calculado con el horario, y `abierta_ahora` si Correos no lo da."""
+    for item in items:
+        if "horario" not in item:
+            continue
+        local = hours.local_now(item, moment)
+        if item.get("abierta_ahora") is None:
+            item["abierta_ahora"] = hours.is_open_at(item, local)
+        item["cierra_en_min"] = hours.minutes_to_close(item, local)
+    return items
+
+
 def filter_items(
     items: list[dict[str, Any]],
     *,
@@ -156,6 +173,9 @@ def filter_items(
     appointment: bool = False,
     radius_m: int | None = None,
     include_private: bool = False,
+    open_at: datetime | None = None,
+    close_after: int | None = None,
+    close_day: datetime | None = None,
     limit: int | None = None,
 ) -> list[dict[str, Any]]:
     out = []
@@ -172,8 +192,35 @@ def filter_items(
             continue
         if radius_m is not None and (item.get("distancia_m") or 0) > radius_m:
             continue
+        if open_at is not None and hours.is_open_at(item, open_at) is not True:
+            continue
+        if close_after is not None:
+            day = close_day or open_at or hours.now()
+            if hours.closes_after(item, day, close_after) is not True:
+                continue
         out.append(item)
     return out[:limit] if limit else out
+
+
+def _when_filters(
+    abierta_a: str | None, cierra_despues: str | None, moment: datetime
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Traduce --abierta-a y --cierra-despues a filtros y a campos para la respuesta."""
+    filters: dict[str, Any] = {}
+    extra: dict[str, Any] = {}
+    if abierta_a:
+        when = hours.parse_when(abierta_a, moment)
+        filters["open_at"] = when
+        extra["abierta_a"] = when.isoformat(timespec="minutes")
+    if cierra_despues:
+        filters["close_after"] = hours.parse_hhmm(cierra_despues)
+        filters["close_day"] = filters.get("open_at") or moment
+        extra["cierra_despues"] = hours.fmt_minute(filters["close_after"])
+    if extra:
+        extra["aviso_horario"] = (
+            "calculado con el horario que publica Correos; no tiene en cuenta festivos"
+        )
+    return filters, extra
 
 
 def search(
@@ -183,19 +230,26 @@ def search(
     lugar: str | None = None,
     lat: float | None = None,
     lon: float | None = None,
+    abierta_a: str | None = None,
+    cierra_despues: str | None = None,
+    moment: datetime | None = None,
     **filters: Any,
 ) -> dict[str, Any]:
     if kind not in KINDS:
         raise UsageError(f"tipo desconocido: {kind}")
+    moment = moment or hours.now()
+    when_filters, extra = _when_filters(abierta_a, cierra_despues, moment)
     point = resolve_point(client, lugar, lat, lon)
-    items = filter_items(normalize(fetch_raw(client, point["lat"], point["lon"]), kind), **filters)
+    rows = annotate(normalize(fetch_raw(client, point["lat"], point["lon"]), kind), moment)
+    items = filter_items(rows, **filters, **when_filters)
     payload: dict[str, Any] = {
         "lugar": {"consulta": lugar, **point},
         "tipo": kind,
         "resultados": items,
         "count": len(items),
+        **extra,
     }
-    if filters.get("saturday") and kind == "oficinas":
+    if (filters.get("saturday") or "open_at" in when_filters) and kind == "oficinas":
         # Visto en dic. 2026: la API marca "SIN SERVICIO" el sábado en todas las oficinas de
         # Madrid, Barcelona y Sevilla, incluidas las principales. No es fiable.
         payload["aviso"] = (
@@ -203,3 +257,49 @@ def search(
             "confírmalo en la url de la oficina"
         )
     return payload
+
+
+_NEARBY = (
+    ("oficina", "oficinas"),
+    ("citypaq", "citypaq"),
+    ("punto", "puntos"),
+    ("buzon", "buzones"),
+)
+
+
+def nearby(
+    client: Client,
+    *,
+    lugar: str | None = None,
+    lat: float | None = None,
+    lon: float | None = None,
+    open_now: bool = False,
+    moment: datetime | None = None,
+) -> dict[str, Any]:
+    """Lo más cercano de cada tipo, con una sola llamada a Correos."""
+    moment = moment or hours.now()
+    point = resolve_point(client, lugar, lat, lon)
+    others = fetch_raw(client, point["lat"], point["lon"])
+    results = []
+    totals = {}
+    for label, kind in _NEARBY:
+        rows = annotate(normalize(others, kind), moment)
+        # El filtro de abiertas no aplica a los buzones (no tienen horario).
+        candidates = filter_items(rows, open_now=open_now and kind != "buzones")
+        totals[kind] = len(candidates)
+        if candidates:
+            first = candidates[0]
+            results.append(
+                {
+                    "categoria": label,
+                    "nombre": first.get("nombre") or first.get("detalle"),
+                    **{k: v for k, v in first.items() if k != "nombre"},
+                }
+            )
+    return {
+        "lugar": {"consulta": lugar, **point},
+        "tipo": "cerca",
+        "resultados": results,
+        "count": len(results),
+        "totales": totals,
+    }

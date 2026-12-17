@@ -20,6 +20,10 @@ errores van a stderr como JSON con un código de salida estable.
 5. **No lances `correos watch` sin `--once`** en una conversación: se queda en bucle.
 6. **Citypaq privados** (en centros de trabajo) están ocultos por defecto; no los recomiendes.
 7. **Las fechas** son hora peninsular/local sin zona horaria.
+8. **`mis-envios` es del usuario.** Léela con `correos mis-envios`; no añadas ni quites envíos sin
+   que te lo pida.
+9. **Horarios calculados.** `--abierta-a`, `--cierra-despues` y `cierra_en_min` no conocen los
+   festivos. Si la fecha puede ser festivo, dilo.
 
 ## Comandos
 
@@ -28,17 +32,23 @@ errores van a stderr como JSON con un código de salida estable.
 | `correos seguir <código>` | `estado`, `fase` (2 en camino, 3 en entrega, 4 entregado), `entregado`, `ultimo_evento`, `eventos[]` |
 | `correos seguir <c1> <c2>` | `envios[]` con `encontrado`, `count`, `entregados` |
 | `correos validar <código>` | `valido`, `formato` (`upu_s10`/`correos_paq`/`otro`), `motivo` |
-| `correos watch <código> --once` | `cambio`, `estado`, `entregado` |
+| `correos seguir --file <fichero>` | igual que con varios códigos (máximo 50) |
+| `correos mis-envios` | `mis_envios[]` con `nombre`, `estado`, `resumen`, `entregado`; `pendientes` |
+| `correos mis-envios add <código> --nombre <n>` / `rm <código\|nombre>` / `limpiar` | gestiona la lista (solo si lo pide) |
+| `correos watch <código> --once` / `watch --todos --once` | `cambio`, `estado`, `entregado`, `avisos` |
 | `correos cp "<dirección>"` | `codigo_postal`, `resultados[]` |
 | `correos cp <CP>` | `municipio`, `provincia`, `nucleos[]`, `cercanos[]` |
+| `correos cp --lat <lat> --lon <lon>` | `codigo_postal`, `verificado` (comprobado con el contorno) |
+| `correos cerca <lugar>` | `resultados[]`: lo más cercano de cada `categoria` (oficina, citypaq, punto, buzon) |
 | `correos zona <CP> --direccion "<dir>"` | GeoJSON con `properties.dentro` |
-| `correos oficinas <lugar> [--abierta-ahora] [--sabado] [--cita-previa]` | `resultados[]` con `horario`, `telefono`, `abierta_ahora`, `distancia_m`, `url` |
+| `correos oficinas <lugar> [--abierta-ahora] [--sabado] [--cita-previa]` | `resultados[]` con `horario`, `telefono`, `abierta_ahora`, `cierra_en_min`, `distancia_m`, `url` |
+| `correos oficinas <lugar> --abierta-a "sábado 11:00" --cierra-despues 20:00` | solo las abiertas en ese momento / después de esa hora |
 | `correos puntos <lugar>` | comercios donde dejar o recoger paquetes |
 | `correos citypaq <lugar>` | taquillas con `24h`, `abierta_ahora` |
 | `correos buzones <lugar>` | buzones con `distancia_m` y `detalle` |
 
 `<lugar>` es un CP, una dirección entre comillas o `--lat X --lon Y`. `--limit` y `--radio`
-(metros) en todos los de lugar.
+(metros) en todos los de lugar. `--format geojson` da los resultados como mapa.
 
 ## Códigos de salida
 
@@ -65,6 +75,18 @@ primero.
 
 ```bash
 correos oficinas "Gran Vía 1 Madrid" --abierta-ahora --limit 3
+```
+
+¿Cómo van mis paquetes?
+
+```bash
+correos mis-envios
+```
+
+¿Qué tengo de Correos cerca?
+
+```bash
+correos cerca "Gran Vía 1 Madrid" --abierta-ahora
 ```
 
 ¿Qué código postal tiene esta dirección?

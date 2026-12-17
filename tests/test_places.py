@@ -88,3 +88,63 @@ def test_api_changed():
     with pytest.raises(ApiChangedError):
         places.normalize({"offices": "x"}, "oficinas")
     assert places.normalize({}, "oficinas") == []
+
+
+# --- v0.2: horarios calculados y `cerca` ------------------------------------------------------
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+THU = datetime(2026, 12, 17, 10, 15, tzinfo=timezone(timedelta(hours=1)))
+
+
+def test_annotate_adds_minutes_to_close():
+    rows = places.annotate(
+        places.normalize(fixture("offices_vigo.json")["others"], "oficinas"), THU
+    )
+    op = next(r for r in rows if r["id"] == "3600011")
+    assert op["cierra_en_min"] == 615
+    boxes = places.annotate(
+        places.normalize(fixture("offices_vigo.json")["others"], "buzones"), THU
+    )
+    assert "cierra_en_min" not in boxes[0]
+
+
+def test_annotate_fills_missing_open_flag():
+    item = {"horario": {"jueves": "DE 08:00 A 09:00"}, "abierta_ahora": None}
+    assert places.annotate([item], THU)[0]["abierta_ahora"] is False
+
+
+def test_search_open_at_and_close_after():
+    result = places.search(
+        make_client(), "oficinas", lugar="36201", abierta_a="sábado 10:00", moment=THU
+    )
+    assert [r["nombre"] for r in result["resultados"]] == ["VIGO SUC 3. CALVARIO"]
+    assert result["abierta_a"].startswith("2026-12-19T10:00")
+    assert "aviso_horario" in result and "aviso" in result
+    late = places.search(
+        make_client(), "oficinas", lugar="36201", cierra_despues="20:00", moment=THU
+    )
+    assert late["cierra_despues"] == "20:00"
+    assert {r["nombre"] for r in late["resultados"]} >= {"VIGO OP"}
+    assert all(places.hours.closes_after(r, THU, 1200) for r in late["resultados"])
+
+
+def test_nearby_one_per_kind():
+    result = places.nearby(make_client(), lugar="36201", moment=THU)
+    assert [r["categoria"] for r in result["resultados"]] == [
+        "oficina",
+        "citypaq",
+        "punto",
+        "buzon",
+    ]
+    citypaq = result["resultados"][1]
+    assert citypaq["privado"] is False
+    assert result["resultados"][3]["nombre"]  # el buzón usa el detalle como nombre
+    assert result["totales"]["oficinas"] == 4
+
+
+def test_nearby_open_now_skips_closed():
+    result = places.nearby(make_client(), lugar="36201", open_now=True, moment=THU)
+    office = result["resultados"][0]
+    assert office["categoria"] == "oficina" and office["abierta_ahora"] is True
+    assert result["resultados"][-1]["categoria"] == "buzon"

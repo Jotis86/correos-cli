@@ -1,4 +1,4 @@
-"""`correos watch`: consulta un envío cada cierto tiempo y avisa cuando cambia.
+"""`correos watch`: consulta uno o varios envíos cada cierto tiempo y avisa cuando cambian.
 
 El último estado visto se guarda en local (solo código, fase y último evento) para que
 `--once` desde cron detecte cambios entre ejecuciones.
@@ -16,8 +16,8 @@ from typing import Any
 
 import httpx
 
-from . import config, tracking
-from .errors import UpstreamError, UsageError
+from . import config, notify, tracking
+from .errors import CorreosError, NotFoundError, UpstreamError, UsageError
 from .http import Client
 
 _INTERVAL = re.compile(r"^(\d+)\s*([smh]?)$")
@@ -33,14 +33,6 @@ def parse_interval(text: str) -> int:
             f"el intervalo mínimo es {config.WATCH_MIN_INTERVAL // 60} minutos para no saturar Correos"
         )
     return value
-
-
-def check_webhook(url: str | None) -> str | None:
-    if url is None:
-        return None
-    if not re.match(r"^https?://[^\s/]+", url):
-        raise UsageError("--webhook debe ser una URL http(s)")
-    return url
 
 
 def signature(shipment: dict[str, Any]) -> str:
@@ -69,13 +61,7 @@ class StateStore:
         self.path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
-def notify(url: str, payload: dict[str, Any], transport: httpx.BaseTransport | None = None) -> bool:
-    try:
-        with httpx.Client(timeout=10, transport=transport) as http:
-            response = http.post(url, json=payload, headers={"User-Agent": config.user_agent()})
-        return response.status_code < 400
-    except httpx.HTTPError:
-        return False
+Target = tuple[str, str | None]
 
 
 def check_once(
@@ -83,9 +69,11 @@ def check_once(
     code: str,
     store: StateStore,
     *,
-    webhook: str | None = None,
+    name: str | None = None,
+    notifiers: notify.Notifiers | None = None,
     language: str = "ES",
     transport: httpx.BaseTransport | None = None,
+    run_command: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
     code = tracking.clean(code)
     shipment = tracking.fetch(client, code, language)
@@ -94,6 +82,7 @@ def check_once(
     changed = previous != current
     event = {
         "codigo": code,
+        "nombre": name,
         "comprobado": datetime.now(UTC).isoformat(timespec="seconds"),
         "cambio": changed,
         "primera_vez": previous is None,
@@ -105,42 +94,60 @@ def check_once(
     }
     if changed:
         store.set(code, current)
-        if webhook:
-            event["webhook_ok"] = notify(webhook, event, transport)
+        if notifiers:
+            extra = {"run": run_command} if run_command else {}
+            event["avisos"] = notify.send(event, notifiers, transport=transport, **extra)
     return event
 
 
 def run(
     client: Client,
-    code: str,
+    targets: Callable[[], list[Target]],
     store: StateStore,
     *,
     interval: int,
     emit: Callable[[dict[str, Any]], None],
-    webhook: str | None = None,
+    notifiers: notify.Notifiers | None = None,
     language: str = "ES",
-    stop_when_delivered: bool = True,
-    max_checks: int | None = None,
+    stop_when_all_delivered: bool = True,
+    skip_delivered: bool = True,
+    tolerate_not_found: bool = False,
+    max_rounds: int | None = None,
     sleep: Callable[[float], None] = time.sleep,
-    on_error: Callable[[UpstreamError], None] | None = None,
-) -> dict[str, Any] | None:
-    """Bucle de vigilancia. Un fallo puntual de Correos no lo corta: se avisa y se reintenta."""
-    checks = 0
-    event: dict[str, Any] | None = None
+    on_error: Callable[[CorreosError], None] | None = None,
+) -> list[dict[str, Any]]:
+    """Bucle de vigilancia sobre `targets()`, que se relee en cada vuelta.
+
+    Un fallo puntual de Correos no lo corta: se avisa con `on_error` y se sigue. Los envíos
+    entregados dejan de consultarse (`skip_delivered`). Devuelve el último evento de cada envío.
+    """
+    rounds = 0
+    done: set[str] = set()
+    last: dict[str, dict[str, Any]] = {}
     while True:
-        checks += 1
-        try:
-            event = check_once(client, code, store, webhook=webhook, language=language)
-        except UpstreamError as error:
-            if on_error is None:
-                raise
-            on_error(error)
-            if max_checks and checks >= max_checks:
-                return event
-            sleep(interval)
-            continue
-        if event["cambio"] or checks == 1:
-            emit(event)
-        if (stop_when_delivered and event["entregado"]) or (max_checks and checks >= max_checks):
-            return event
+        rounds += 1
+        for code, name in targets():
+            if code in done:
+                continue
+            try:
+                event = check_once(
+                    client, code, store, name=name, notifiers=notifiers, language=language
+                )
+            except (UpstreamError, NotFoundError) as error:
+                if on_error is None or (
+                    isinstance(error, NotFoundError) and not tolerate_not_found
+                ):
+                    raise
+                on_error(error)
+                continue
+            last[code] = event
+            if event["cambio"] or rounds == 1:
+                emit(event)
+            if event["entregado"] and skip_delivered:
+                done.add(code)
+        codes = [code for code, _ in targets()]
+        if stop_when_all_delivered and codes and all(c in done for c in codes):
+            return list(last.values())
+        if max_rounds and rounds >= max_rounds:
+            return list(last.values())
         sleep(interval)

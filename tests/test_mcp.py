@@ -21,6 +21,8 @@ def test_tools_are_registered():
         "correos_puntos",
         "correos_citypaq",
         "correos_buzones",
+        "correos_mis_envios",
+        "correos_cerca",
     }
 
 
