@@ -1,0 +1,150 @@
+{
+  "type": "envio",
+  "expedition": null,
+  "shipment": [
+    {
+      "shipmentCode": "PQ0TST0000000000000001X",
+      "events": [
+        {
+          "eventDate": "08/04/2026",
+          "eventTime": "13:10:02",
+          "phase": "2",
+          "desPhase": "EN CAMINO",
+          "colour": "V",
+          "summaryText": "Admitido.",
+          "extendedText": "El envío ha tenido admisión en origen.",
+          "actionWeb": null,
+          "actionWebParam": null,
+          "codired": "2145004",
+          "emisiones": null
+        },
+        {
+          "eventDate": "09/04/2026",
+          "eventTime": "18:47:12",
+          "phase": "2",
+          "desPhase": "EN CAMINO",
+          "colour": "V",
+          "summaryText": "Clasificado",
+          "extendedText": "Envío clasificado en Centro Logístico",
+          "actionWeb": null,
+          "actionWebParam": null,
+          "codired": "4120794",
+          "emisiones": null
+        },
+        {
+          "eventDate": "09/04/2026",
+          "eventTime": "18:48:01",
+          "phase": "2",
+          "desPhase": "EN CAMINO",
+          "colour": "V",
+          "summaryText": "En tránsito",
+          "extendedText": "El envío ha salido del centro logístico de origen",
+          "actionWeb": null,
+          "actionWebParam": null,
+          "codired": "4120794",
+          "emisiones": null
+        },
+        {
+          "eventDate": "10/04/2026",
+          "eventTime": "20:27:09",
+          "phase": "2",
+          "desPhase": "EN CAMINO",
+          "colour": "V",
+          "summaryText": "Clasificado",
+          "extendedText": "Envío clasificado en Centro Logístico",
+          "actionWeb": null,
+          "actionWebParam": null,
+          "codired": "1558394",
+          "emisiones": null
+        },
+        {
+          "eventDate": "10/04/2026",
+          "eventTime": "20:27:38",
+          "phase": "2",
+          "desPhase": "EN CAMINO",
+          "colour": "V",
+          "summaryText": "En tránsito",
+          "extendedText": "El envío se está dirigiendo hacia la unidad responsable de la entrega",
+          "actionWeb": null,
+          "actionWebParam": null,
+          "codired": "1558394",
+          "emisiones": null
+        },
+        {
+          "eventDate": "13/04/2026",
+          "eventTime": "13:54:01",
+          "phase": "3",
+          "desPhase": "EN ENTREGA",
+          "colour": "V",
+          "summaryText": "Alta en la unidad de reparto",
+          "extendedText": "El envío ha entrado en la unidad responsable de su entrega",
+          "actionWeb": "EG",
+          "actionWebParam": null,
+          "codired": "3649194",
+          "emisiones": null
+        },
+        {
+          "eventDate": "13/04/2026",
+          "eventTime": "14:50:27",
+          "phase": "3",
+          "desPhase": "EN ENTREGA",
+          "colour": "V",
+          "summaryText": "Alta en la unidad de reparto",
+          "extendedText": "El envío ha entrado en la unidad responsable de su entrega",
+          "actionWeb": "EG",
+          "actionWebParam": null,
+          "codired": "3649194",
+          "emisiones": null
+        },
+        {
+          "eventDate": "13/04/2026",
+          "eventTime": "14:50:27",
+          "phase": "3",
+          "desPhase": "EN ENTREGA",
+          "colour": "V",
+          "summaryText": "En reparto",
+          "extendedText": "Envío en reparto para su entrega",
+          "actionWeb": "EG",
+          "actionWebParam": null,
+          "codired": "3649194",
+          "emisiones": null
+        },
+        {
+          "eventDate": "13/04/2026",
+          "eventTime": "14:50:51",
+          "phase": "4",
+          "desPhase": "ENTREGADO",
+          "colour": "V",
+          "summaryText": "Entregado",
+          "extendedText": "Envío entregado al destinatario o autorizado",
+          "actionWeb": "EG",
+          "actionWebParam": null,
+          "codired": "3649194",
+          "emisiones": null
+        }
+      ],
+      "date_delivery_sum": null,
+      "associatedShipments": [
+        
+      ],
+      "error": {
+        "errorCode": "0",
+        "errorDesc": ""
+      },
+      "expeditionCode": "",
+      "packagesTotal": "",
+      "packageNumber": "",
+      "num_order": null,
+      "modify": {
+        "callModify": false,
+        "isExpedition": false,
+        "shipmentCode": "PQ0TST0000000000000001X"
+      },
+      "customs": {
+        "shipmentCode": "PQ0TST0000000000000001X",
+        "callCustoms": false
+      },
+      "shipmenttrack": null
+    }
+  ]
+}

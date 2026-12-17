@@ -1,0 +1,73 @@
+[project]
+name = "correos-cli"
+version = "0.1.0"
+description = "CLI en JSON para Correos: seguimiento de envíos, códigos postales, oficinas, Citypaq y buzones, sin cuenta"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "correos-cli contributors" }]
+keywords = ["correos", "seguimiento", "envios", "codigo-postal", "oficinas", "citypaq", "cli", "json"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Utilities",
+]
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28.1",
+    "typer>=0.15",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.0"]
+
+[project.scripts]
+correos = "correos.cli:main"
+correos-mcp = "correos.mcp:main"
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "correos"
+
+[dependency-groups]
+dev = ["pytest>=8.3", "pytest-cov>=5", "ruff>=0.8", "mypy>=1.13"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src/correos"]
+ignore_missing_imports = true
+check_untyped_defs = false
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+markers = ["live: consulta la API real de Correos; solo con CORREOS_LIVE=1"]
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B"]
+
+[tool.coverage.run]
+branch = true
+source = ["correos"]
+# El adaptador MCP es opcional y se prueba a mano con `correos mcp`.
+omit = ["src/correos/mcp.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true

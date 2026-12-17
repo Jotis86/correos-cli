@@ -1,0 +1,33 @@
+"""Tests contra la API real. Opt-in: CORREOS_LIVE=1 pytest -m live"""
+
+import os
+
+import pytest
+
+from correos import places, postal
+from correos.http import Client
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.skipif(os.environ.get("CORREOS_LIVE") != "1", reason="CORREOS_LIVE=1"),
+]
+
+
+@pytest.fixture(scope="module")
+def client():
+    return Client()
+
+
+def test_suggestions(client):
+    assert postal.lookup(client, "Urzaiz 10 Vigo")["codigo_postal"] == "36201"
+
+
+def test_offices_fields(client):
+    result = places.search(client, "oficinas", lugar="36201", limit=1)
+    office = result["resultados"][0]
+    for key in ("id", "nombre", "direccion", "horario", "abierta_ahora", "distancia_m"):
+        assert office[key] is not None
+
+
+def test_polygon(client):
+    assert postal.zone(client, "36201")["geometry"]["type"] in ("Polygon", "MultiPolygon")
