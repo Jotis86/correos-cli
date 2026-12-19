@@ -110,3 +110,22 @@ def test_local_now_canary():
     assert hours.local_now({"codigo_postal": "36201"}, moment) is moment
     item = {"codigo_postal": "38001", "horario": {"jueves": "DE 08:30 A 14:00"}}
     assert hours.minutes_to_close(item, hours.local_now(item, moment)) == 14 * 60 - (9 * 60 + 15)
+
+
+def test_weekday_holiday_uses_holiday_hours():
+    # Martes 8/12/2026 es festivo nacional: vale el horario de "festivos" (aquí, cerrado).
+    item = {**office(martes="DE 08:30 A 20:30"), "codigo_postal": "36201"}
+    holiday = datetime(2026, 12, 8, 10, 0, tzinfo=TZ)
+    assert hours.day_key(holiday) == "festivos"
+    assert hours.is_open_at(item, holiday) is False
+    assert hours.is_open_at(item, holiday + timedelta(days=7)) is True
+
+
+def test_regional_holiday_uses_postal_code():
+    # Viernes 11/9/2026: Diada en Barcelona, día normal en Vigo.
+    diada = datetime(2026, 9, 11, 10, 0, tzinfo=TZ)
+    barcelona = {**office(viernes="DE 08:30 A 20:30"), "codigo_postal": "08001"}
+    vigo = {**barcelona, "codigo_postal": "36201"}
+    assert hours.is_open_at(barcelona, diada) is False
+    assert hours.minutes_to_close(barcelona, diada) is None
+    assert hours.is_open_at(vigo, diada) is True

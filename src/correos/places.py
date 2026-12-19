@@ -218,7 +218,8 @@ def _when_filters(
         extra["cierra_despues"] = hours.fmt_minute(filters["close_after"])
     if extra:
         extra["aviso_horario"] = (
-            "calculado con el horario que publica Correos; no tiene en cuenta festivos"
+            "calculado con el horario que publica Correos; tiene en cuenta los festivos "
+            "nacionales y autonómicos, pero no los locales"
         )
     return filters, extra
 

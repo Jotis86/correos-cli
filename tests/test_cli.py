@@ -222,3 +222,32 @@ def test_comprobar_and_destino():
     assert json.loads(canarias.stdout)["aduana_mercancias"] is True
     assert "destino.territorio: Canarias" in run("--format", "table", "destino", "35001").stdout
     assert run("destino", "35001", "--desde", "x").exit_code == 2
+
+
+# --- v0.4 -------------------------------------------------------------------------------------
+
+
+def test_umbral_horas():
+    result = run("seguir", CODE, "--umbral-horas", "10")
+    assert json.loads(result.stdout)["umbral_parado_horas"] == 10
+    assert run("seguir", CODE, "--umbral-horas", "0").exit_code == 2
+    assert run("mis-envios", "--umbral-horas", "0").exit_code == 2
+    assert run("watch", CODE, "--once", "--umbral-horas", "0").exit_code == 2
+    run("mis-envios", "add", CODE)
+    listed = json.loads(run("mis-envios", "--umbral-horas", "72").stdout)
+    assert listed["mis_envios"][0]["umbral_parado_horas"] == 72
+
+
+def test_watch_phase_and_quiet_options():
+    ok = run("watch", CODE, "--once", "--solo-fases", "3,4", "--silencio", "23:00-08:00")
+    assert ok.exit_code == 0
+    assert json.loads(ok.stdout)["entregado"] is True
+    assert run("watch", CODE, "--once", "--solo-fases", "9").exit_code == 2
+    assert run("watch", CODE, "--once", "--silencio", "noche").exit_code == 2
+
+
+def test_completion():
+    result = run("completion", "zsh")
+    assert result.exit_code == 0
+    assert "compdef" in result.stdout and "_CORREOS_COMPLETE" in result.stdout
+    assert run("completion", "tcsh").exit_code == 2

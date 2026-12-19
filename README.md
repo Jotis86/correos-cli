@@ -55,6 +55,7 @@ Desde el checkout:
 | `correos puntos LUGAR` | Puntos de conveniencia (comercios) para dejar o recoger paquetes |
 | `correos citypaq LUGAR [--incluir-privados]` | Taquillas Citypaq cercanas |
 | `correos buzones LUGAR` | Buzones más cercanos |
+| `correos completion bash\|zsh\|fish` | Script de autocompletado para tu shell |
 | `correos mcp` | Servidor MCP por stdio para agentes |
 
 `LUGAR` puede ser un código postal (`36201`), una dirección (`"Gran Vía 1 Madrid"`), `--cp 36201`
@@ -67,6 +68,10 @@ o `--lat 42.23 --lon -8.72`. Todos los comandos de lugar aceptan `--radio METROS
 - `--cierra-despues 20:00`: que sigan abiertas después de esa hora (ese día, u hoy).
 
 Cada resultado trae `cierra_en_min`: minutos hasta el cierre si está abierta ahora.
+
+En domingo y en los festivos nacionales y de la comunidad autónoma del sitio (por su CP) se usa
+el horario de "festivos". Los festivos salen de la librería
+[`holidays`](https://pypi.org/project/holidays/), sin red; los locales no se conocen.
 
 Opciones globales (van antes del comando):
 
@@ -104,9 +109,13 @@ Opciones globales (van antes del comando):
 }
 ```
 
-Además, `dias_en_transito`, `horas_sin_movimiento` y `parado`: un envío sin entregar que pasa más
-de **2 días laborables** sin eventos sale como `"parado": true` (los fines de semana no cuentan;
-los festivos sí). `watch` avisa cuando un envío se para: `⚠️ zapatillas: … quizá toque reclamar`.
+Además, `dias_en_transito`, `horas_sin_movimiento`, `parado` y `umbral_parado_horas`. Un envío
+sin entregar que pasa más de **2 días laborables** (48 h) sin eventos sale como
+`"parado": true`. Si viene del extranjero (código S10 que no termina en `ES`), el umbral es de
+**5 días laborables** (120 h), porque en aduana y en tránsito internacional pasan días sin
+eventos. No cuentan los fines de semana ni los festivos nacionales. `--umbral-horas N` cambia el
+umbral en `seguir`, `mis-envios` y `watch`. `watch` avisa cuando un envío se para:
+`⚠️ zapatillas: … quizá toque reclamar`.
 
 Fases que devuelve Correos: `2` EN CAMINO, `3` EN ENTREGA, `4` ENTREGADO. Las fechas son hora
 local española sin zona, en ISO 8601. Con varios códigos la salida es
@@ -205,6 +214,12 @@ sale en `avisos` (`{"ntfy": true, …}`); si uno falla, la vigilancia sigue.
 - `correos watch --todos`: vigila tu lista de `mis-envios` y **no termina**. Relee la lista en cada
   vuelta, así que los envíos que añadas entran solos, y deja de consultar los entregados.
 - El intervalo mínimo es de 5 minutos (`--intervalo 15m` por defecto).
+- `--solo-fases 3,4`: avisa solo cuando el envío está en esas fases (2 en camino, 3 en entrega,
+  4 entregado). Un envío parado se avisa siempre. Los demás cambios salen en stdout con
+  `"aviso": "omitido"`.
+- `--silencio 23:00-08:00`: los avisos de ese tramo se aplazan (`"aviso": "aplazado"`) y se
+  envían en la primera comprobación fuera de él (`"aviso": "enviado_tras_silencio"`). Si el
+  envío de `correos watch CÓDIGO` se entrega de noche, espera a que acabe el silencio para avisar.
 
 Para cron, `--once` hace una sola comprobación y compara con la anterior:
 
@@ -212,8 +227,9 @@ Para cron, `--once` hace una sola comprobación y compara con la anterior:
 */30 * * * * correos watch --todos --once --ntfy mi-tema-secreto
 ```
 
-El último estado visto se guarda en `~/.local/state/correos-cli/watch.json`
-(`$CORREOS_STATE_DIR` para cambiarlo). Los temas de ntfy.sh son públicos: elige uno difícil de
+El último estado visto se guarda en `~/.local/state/correos-cli/watch.json`, y los avisos
+aplazados en `watch_pendientes.json` (`$CORREOS_STATE_DIR` para cambiar la carpeta). Así
+`--silencio` funciona también con `--once` desde cron. Los temas de ntfy.sh son públicos: elige uno difícil de
 adivinar.
 
 ## Códigos de salida
@@ -252,12 +268,15 @@ envíos, pero no cambiarla.
   oficinas de Madrid, Barcelona y Sevilla, incluidas las principales. `--sabado` filtra con ese
   dato y añade un `aviso`; confirma el horario en la `url` de la oficina.
 - **Horarios calculados.** `--abierta-a`, `--cierra-despues` y `cierra_en_min` usan el horario
-  publicado por Correos, en la hora del sitio (en Canarias, una hora menos). El domingo usa el horario de "festivos". Los
-  festivos reales no se conocen: un martes festivo se calcula como un martes normal.
+  publicado por Correos, en la hora del sitio (en Canarias, una hora menos). El domingo y los
+  festivos nacionales y autonómicos usan el horario de "festivos". Los **festivos locales** no se
+  conocen: un festivo local se calcula como un día normal.
 - **`destino` es orientativo.** Se calcula con el CP y reglas generales; los umbrales y
   documentos los fija Correos/Aduanas y cambian.
-- **`parado` no conoce festivos** y Correos a veces no registra eventos durante días en envíos
-  internacionales. Tómalo como aviso, no como prueba de pérdida.
+- **`parado` solo descuenta los festivos nacionales**: no sabe en qué comunidad está el envío.
+  Correos a veces no registra eventos durante días, sobre todo en envíos internacionales (y en
+  los que salen de España con código S10 `…ES`, que usan el umbral nacional). Tómalo como aviso,
+  no como prueba de pérdida.
 - **Lugar ambiguo.** Para un lugar escrito se usa la primera sugerencia de Correos. Revisa
   `lugar.texto` en la respuesta; si no es lo que querías, pasa un CP o `--lat/--lon`.
 - **No incluido:** aduanas, cambiar la entrega y la calculadora de precios. Las dos primeras piden
@@ -273,9 +292,11 @@ envíos, pero no cambiarla.
 CORREOS_LIVE=1 .venv/bin/python -m pytest -m live   # contra la API real
 ```
 
-Para publicar una versión: sube `version` en `pyproject.toml`, haz commit y crea un tag anotado
-con los cambios (`git tag -a v0.3.2 -m "…"` y `git push origin v0.3.2`). El workflow `publish`
-pasa los tests, sube el paquete a PyPI y crea la release de GitHub con el mensaje del tag.
+Para publicar una versión: sube `version` en `pyproject.toml`, cambia `## [Sin publicar]` por
+`## [X.Y.Z] - fecha` en `CHANGELOG.md`, haz commit y crea el tag (`git tag -a vX.Y.Z -m "…"` y
+`git push origin vX.Y.Z`). El workflow `publish` pasa los tests, sube el paquete a PyPI y crea la
+release de GitHub con esa sección del CHANGELOG (o con el mensaje del tag si no la encuentra).
+`./scripts/release-notes.sh X.Y.Z` enseña las notas que saldrán.
 
 Las fixtures de `tests/fixtures/` son respuestas reales recortadas. En `offices_vigo.json` se ha
 añadido a mano un horario de sábado a una oficina para poder probar `--sabado`.

@@ -171,4 +171,41 @@ def test_timing_without_dates():
         "dias_en_transito": None,
         "horas_sin_movimiento": None,
         "parado": False,
+        "umbral_parado_horas": 48,
     }
+
+
+def test_business_hours_skip_national_holidays():
+    # Martes 8 de diciembre de 2026 (Inmaculada) no cuenta: solo 12 h del lunes y 12 del miércoles.
+    monday, wednesday = datetime(2026, 12, 7, 12, 0), datetime(2026, 12, 9, 12, 0)
+    assert tracking.business_hours_between(monday, wednesday) == 24
+
+
+@pytest.mark.parametrize(
+    ("code", "threshold"),
+    [
+        (CODE, 48),
+        ("RR123456785ES", 48),  # S10 de España: nacional
+        ("LX123456785CN", 120),  # S10 del extranjero
+    ],
+)
+def test_stuck_threshold_by_origin(code, threshold):
+    assert tracking.stuck_threshold(code) == threshold
+
+
+def test_custom_stuck_threshold():
+    # Lunes 13/04 10:00: 39 h laborables sin eventos. Con 24 ya está parado.
+    monday = datetime(2026, 4, 13, 10, 0)
+    default = tracking.normalize(_in_transit(), CODE, now=monday)
+    assert default["parado"] is False and default["umbral_parado_horas"] == 48
+    custom = tracking.normalize(_in_transit(), CODE, now=monday, stuck_hours=24)
+    assert custom["parado"] is True and custom["umbral_parado_horas"] == 24
+    assert tracking.fetch(make_client(), CODE, stuck_hours=24)["umbral_parado_horas"] == 24
+
+
+def test_invalid_stuck_threshold():
+    assert tracking.check_threshold(None) is None
+    with pytest.raises(UsageError):
+        tracking.check_threshold(0)
+    with pytest.raises(UsageError):
+        tracking.fetch_many(make_client(), [CODE], stuck_hours=-1)
