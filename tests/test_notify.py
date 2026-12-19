@@ -48,7 +48,9 @@ def test_message():
     assert notify.title({"codigo": "X"}) == "Correos: X"
 
 
-def test_send_all_channels():
+def test_send_all_channels(monkeypatch):
+    # En Linux el aviso de escritorio usa notify-send si está instalado.
+    monkeypatch.setattr(notify.shutil, "which", lambda name: f"/usr/bin/{name}")
     seen = {}
 
     def handler(request):

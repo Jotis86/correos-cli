@@ -66,7 +66,9 @@ def test_check_once_detects_change_and_notifies(tmp_path):
     assert "avisos" not in second
 
 
-def test_check_once_desktop_uses_runner(tmp_path):
+def test_check_once_desktop_uses_runner(tmp_path, monkeypatch):
+    # En Linux el aviso de escritorio usa notify-send si está instalado.
+    monkeypatch.setattr(notify.shutil, "which", lambda name: f"/usr/bin/{name}")
     calls = []
 
     class Done:
