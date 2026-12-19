@@ -22,6 +22,7 @@ correos oficinas 36201 --abierta-a "sábado 11:00"
 ```bash
 uv tool install correos-cli            # solo CLI
 uv tool install 'correos-cli[mcp]'     # con servidor MCP
+brew install Jotis86/tap/correos       # Homebrew (macOS y Linux), sin MCP
 ```
 
 Desde el checkout:
