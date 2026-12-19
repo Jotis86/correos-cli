@@ -3,7 +3,7 @@
 Formato de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Al publicar, la sección
 `## [X.Y.Z]` de la versión se usa como notas de la release de GitHub.
 
-## [Sin publicar]
+## [0.4.0] - 2026-12-19
 
 ### Añadido
 
