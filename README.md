@@ -236,9 +236,10 @@ claude mcp add correos -- correos-mcp
 ```
 
 Herramientas: `correos_seguir`, `correos_validar`, `correos_mis_envios`, `correos_codigo_postal`
-(dirección, CP o lat/lon), `correos_zona`, `correos_cerca`, `correos_oficinas` (con `abierta_a` y
-`cierra_despues`), `correos_puntos`, `correos_citypaq`, `correos_buzones`. Todas son de solo
-lectura: el MCP puede leer tu lista de envíos, pero no cambiarla.
+(dirección, CP o lat/lon), `correos_comprobar_direccion`, `correos_destino`, `correos_zona`,
+`correos_cerca`, `correos_oficinas` (con `abierta_a` y `cierra_despues`), `correos_puntos`,
+`correos_citypaq`, `correos_buzones`. Todas son de solo lectura: el MCP puede leer tu lista de
+envíos, pero no cambiarla.
 
 ## Límites conocidos
 

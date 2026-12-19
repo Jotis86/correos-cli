@@ -4,7 +4,8 @@ import os
 
 import pytest
 
-from correos import places, postal
+from correos import places, postal, tracking
+from correos.errors import NotFoundError
 from correos.http import Client
 
 pytestmark = [
@@ -54,3 +55,13 @@ def test_check_address_skips_wrong_town(client):
     result = postal.check_address(client, "Gran Via 1, 28004 Madrid")
     assert result["cp_correos"] == "28013"
     assert result["correcto"] is False
+
+
+def test_tracking_unknown_code_is_not_found(client):
+    # Código con formato válido que no existe: comprueba que Correos sigue respondiendo
+    # "no encontrado" de una forma que `http.py` sabe mapear.
+    with pytest.raises(NotFoundError):
+        tracking.fetch(client, "PQ0TST0000000000000001X")
+    result = tracking.fetch_many(client, ["PQ0TST0000000000000001X"])
+    assert result["encontrados"] == 0
+    assert result["envios"][0]["encontrado"] is False

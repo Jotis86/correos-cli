@@ -1,4 +1,6 @@
 import json
+import runpy
+import sys
 
 import httpx
 import pytest
@@ -28,6 +30,13 @@ def run(*args):
 def test_version_and_help():
     assert run("--version").exit_code == 0
     assert "seguir" in run("--help").output
+
+
+def test_python_m_correos(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["correos", "--version"])
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_module("correos", run_name="__main__")
+    assert exit_info.value.code == 0
 
 
 def test_seguir_single_and_table():

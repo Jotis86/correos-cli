@@ -5,7 +5,7 @@ description = "CLI en JSON para Correos: seguimiento de envíos, códigos postal
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "correos-cli contributors" }]
+authors = [{ name = "Juan Duran" }]
 keywords = ["correos", "seguimiento", "envios", "codigo-postal", "oficinas", "citypaq", "cli", "json"]
 classifiers = [
     "Development Status :: 3 - Alpha",
