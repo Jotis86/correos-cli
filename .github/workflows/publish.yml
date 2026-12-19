@@ -1,0 +1,35 @@
+name: publish
+
+# Publica en PyPI al subir un tag vX.Y.Z, con Trusted Publishing (sin tokens).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/correos-cli/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - name: Check tag matches version
+        run: |
+          version=$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "el tag $GITHUB_REF_NAME no coincide con la versión $version" >&2
+            exit 1
+          fi
+      - name: Lint and test
+        run: uv sync --frozen && ./scripts/check.sh
+      - name: Build
+        run: uv build
+      - name: Publish
+        run: uv publish --trusted-publishing always
