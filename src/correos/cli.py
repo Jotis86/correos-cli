@@ -108,6 +108,24 @@ def _check_language(idioma: str) -> None:
         fail(UsageError("--idioma debe ser ES o EN"))
 
 
+def _check_threshold(umbral: int | None) -> None:
+    try:
+        tracking.check_threshold(umbral)
+    except UsageError as error:
+        fail(error)
+
+
+UmbralOpt = Annotated[
+    int | None,
+    typer.Option(
+        "--umbral-horas",
+        help="Horas laborables sin eventos para marcar `parado` (por defecto 48, y 120 si "
+        "viene del extranjero).",
+        show_default=False,
+    ),
+]
+
+
 @app.command()
 def seguir(
     ctx: typer.Context,
@@ -121,10 +139,12 @@ def seguir(
         ),
     ] = None,
     idioma: Annotated[str, typer.Option("--idioma", help="ES o EN.")] = "ES",
+    umbral_horas: UmbralOpt = None,
 ) -> None:
     """Estado y eventos de uno o varios envíos."""
     state: State = ctx.obj
     _check_language(idioma)
+    _check_threshold(umbral_horas)
     try:
         from_file = (
             tracking.read_codes(None, sys.stdin.read())
@@ -137,9 +157,11 @@ def seguir(
     if not codigos:
         fail(UsageError("indica al menos un código, o --file"))
     if len(codigos) == 1 and file is None:
-        emit(state, lambda: tracking.fetch(state.client, codigos[0], idioma))
+        emit(state, lambda: tracking.fetch(state.client, codigos[0], idioma, umbral_horas))
         return
-    payload = emit(state, lambda: tracking.fetch_many(state.client, codigos, idioma))
+    payload = emit(
+        state, lambda: tracking.fetch_many(state.client, codigos, idioma, umbral_horas)
+    )
     if payload["encontrados"] == 0:
         raise typer.Exit(NotFoundError.exit_code)
 
@@ -193,7 +215,22 @@ def watch(
     tras_entrega: Annotated[
         bool, typer.Option("--seguir-tras-entrega", help="Sigue consultando los ya entregados.")
     ] = False,
+    solo_fases: Annotated[
+        str | None,
+        typer.Option(
+            "--solo-fases",
+            help="Avisa solo en esas fases: '3,4' = en entrega y entregado. Parado se avisa siempre.",
+        ),
+    ] = None,
+    silencio: Annotated[
+        str | None,
+        typer.Option(
+            "--silencio",
+            help="Sin avisos en ese tramo, p. ej. '23:00-08:00'; se envían al acabar.",
+        ),
+    ] = None,
     idioma: Annotated[str, typer.Option("--idioma", help="ES o EN.")] = "ES",
+    umbral_horas: UmbralOpt = None,
 ) -> None:
     """Vigila envíos y escribe una línea JSON (y avisa) cada vez que cambian.
 
@@ -201,6 +238,7 @@ def watch(
     """
     state: State = ctx.obj
     _check_language(idioma)
+    _check_threshold(umbral_horas)
     if bool(codigo) == todos:
         fail(UsageError("indica un código o --todos (uno de los dos)"))
     directory = config.default_state_dir()
@@ -221,6 +259,10 @@ def watch(
             webhook=webhook, ntfy=ntfy, telegram=telegram, desktop=notificar
         )
         seconds = None if once else watch_mod.parse_interval(intervalo)
+        policy = watch_mod.Policy(
+            phases=watch_mod.parse_phases(solo_fases) if solo_fases is not None else None,
+            quiet=watch_mod.parse_quiet(silencio) if silencio is not None else None,
+        )
         if todos and not targets():
             raise UsageError("tu lista está vacía; añade envíos con: correos mis-envios add CÓDIGO")
         watch_mod.run(
@@ -230,6 +272,8 @@ def watch(
             interval=seconds or 0,
             notifiers=notifiers,
             language=idioma,
+            stuck_hours=umbral_horas,
+            policy=policy,
             stop_when_all_delivered=not todos and not tras_entrega,
             skip_delivered=not tras_entrega,
             tolerate_not_found=todos,
@@ -265,17 +309,19 @@ def mis_envios(
         bool, typer.Option("--local", help="Solo la lista guardada, sin consultar a Correos.")
     ] = False,
     idioma: Annotated[str, typer.Option("--idioma", help="ES o EN.")] = "ES",
+    umbral_horas: UmbralOpt = None,
 ) -> None:
     if ctx.invoked_subcommand is not None:
         return
     state: State = ctx.obj
     _check_language(idioma)
+    _check_threshold(umbral_horas)
     store = _my_list()
     if local:
         items = store.load()
         emit(state, lambda: {"mis_envios": items, "count": len(items)})
         return
-    emit(state, lambda: shipments.status(state.client, store, idioma))
+    emit(state, lambda: shipments.status(state.client, store, idioma, umbral_horas))
 
 
 @mis_envios_app.command("add")
@@ -576,6 +622,23 @@ def cerca(
     emit(
         state,
         lambda: places.nearby(state.client, lugar=where, lat=lat, lon=lon, open_now=abierta_ahora),
+    )
+
+
+COMPLETION_SHELLS = ("bash", "zsh", "fish")
+
+
+@app.command()
+def completion(
+    shell: Annotated[str, typer.Argument(help="bash, zsh o fish.")],
+) -> None:
+    """Script de autocompletado. Ej.: correos completion zsh > ~/.zfunc/_correos"""
+    if shell not in COMPLETION_SHELLS:
+        fail(UsageError("el shell debe ser bash, zsh o fish"))
+    from typer._completion_shared import get_completion_script
+
+    typer.echo(
+        get_completion_script(prog_name="correos", complete_var="_CORREOS_COMPLETE", shell=shell)
     )
 
 

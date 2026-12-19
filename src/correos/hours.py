@@ -4,9 +4,10 @@ Formatos vistos en la API:
 - Oficinas y puntos: "DE 08:30 A 20:30", "DE 11:00 A 13:30 Y DE 14:00 A 18:00", "SIN SERVICIO".
 - Citypaq: "10:00-17:00", "-" y la marca `is24h`.
 
-El domingo se trata con el horario de "festivos". "Ahora" se pasa a la hora del sitio
-(`local_now`); un momento pedido con --abierta-a se toma como hora local del sitio. Los festivos de verdad (nacionales, autonómicos
-o locales) no se conocen: un martes festivo se calcula como un martes normal.
+El domingo y los festivos nacionales y autonómicos (según el CP del sitio, ver `festivos`) usan
+el horario de "festivos". Los festivos locales no se conocen: se calculan como un día normal.
+"Ahora" se pasa a la hora del sitio (`local_now`); un momento pedido con --abierta-a se toma como
+hora local del sitio.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from . import festivos
 from .errors import UsageError
 
 TZ_NAME = "Europe/Madrid"
@@ -87,7 +89,10 @@ def parse_intervals(text: str | None) -> list[Interval] | None:
     return found or None
 
 
-def day_key(moment: datetime) -> str:
+def day_key(moment: datetime, postal_code: str | None = None) -> str:
+    """Clave del horario: el día de la semana, o "festivos" si ese día es festivo en el CP."""
+    if festivos.holiday(moment.date(), postal_code):
+        return "festivos"
     return DAY_KEYS[moment.weekday()]
 
 
@@ -97,7 +102,7 @@ def intervals_on(item: dict[str, Any], moment: datetime) -> list[Interval] | Non
     hours = item.get("horario")
     if not isinstance(hours, dict):
         return None
-    return parse_intervals(hours.get(day_key(moment)))
+    return parse_intervals(hours.get(day_key(moment, item.get("codigo_postal"))))
 
 
 def _minute(moment: datetime) -> int:

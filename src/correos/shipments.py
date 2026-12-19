@@ -77,14 +77,16 @@ class ShipmentList:
         return {"accion": "quitado", **target}
 
 
-def status(client: Client, store: ShipmentList, language: str = "ES") -> dict[str, Any]:
+def status(
+    client: Client, store: ShipmentList, language: str = "ES", stuck_hours: int | None = None
+) -> dict[str, Any]:
     """Consulta a Correos cada envío de la lista."""
     entries = store.load()
     rows = []
     for entry in entries:
         row: dict[str, Any] = {"codigo": entry["codigo"], "nombre": entry.get("nombre")}
         try:
-            shipment = tracking.fetch(client, entry["codigo"], language)
+            shipment = tracking.fetch(client, entry["codigo"], language, stuck_hours)
         except NotFoundError as error:
             row.update(encontrado=False, error=error.message)
         else:
@@ -95,6 +97,7 @@ def status(client: Client, store: ShipmentList, language: str = "ES") -> dict[st
                 ultimo_evento=shipment["ultimo_evento"],
                 entregado=shipment["entregado"],
                 parado=shipment["parado"],
+                umbral_parado_horas=shipment["umbral_parado_horas"],
                 horas_sin_movimiento=shipment["horas_sin_movimiento"],
                 dias_en_transito=shipment["dias_en_transito"],
             )

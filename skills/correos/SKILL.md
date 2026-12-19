@@ -32,22 +32,24 @@ brew install Jotis86/tap/correos     # Homebrew, sin MCP
 7. **Las fechas** son hora peninsular/local sin zona horaria.
 8. **`mis-envios` es del usuario.** Léela con `correos mis-envios`; no añadas ni quites envíos sin
    que te lo pida.
-9. **Horarios calculados.** `--abierta-a`, `--cierra-despues` y `cierra_en_min` no conocen los
-   festivos. Si la fecha puede ser festivo, dilo.
+9. **Horarios calculados.** `--abierta-a`, `--cierra-despues` y `cierra_en_min` tienen en cuenta
+   los festivos nacionales y autonómicos, pero no los locales. Si la fecha puede ser fiesta local,
+   dilo.
 10. **`parado` es un indicio**, no una pérdida: dilo así y sugiere reclamar si el usuario quiere.
+    El umbral va en `umbral_parado_horas` (48 h laborables; 120 si viene del extranjero).
 11. **`destino` es orientativo.** Da el enlace `mas_informacion` cuando hables de aduanas.
 
 ## Comandos
 
 | Comando | Devuelve |
 | --- | --- |
-| `correos seguir <código>` | `estado`, `fase` (2 en camino, 3 en entrega, 4 entregado), `entregado`, `ultimo_evento`, `dias_en_transito`, `horas_sin_movimiento`, `parado`, `eventos[]` |
+| `correos seguir <código> [--umbral-horas N]` | `estado`, `fase` (2 en camino, 3 en entrega, 4 entregado), `entregado`, `ultimo_evento`, `dias_en_transito`, `horas_sin_movimiento`, `parado`, `umbral_parado_horas`, `eventos[]` |
 | `correos seguir <c1> <c2>` | `envios[]` con `encontrado`, `count`, `entregados` |
 | `correos validar <código>` | `valido`, `formato` (`upu_s10`/`correos_paq`/`otro`), `motivo` |
 | `correos seguir --file <fichero>` | igual que con varios códigos (máximo 50) |
 | `correos mis-envios` | `mis_envios[]` con `nombre`, `estado`, `resumen`, `entregado`; `pendientes` |
 | `correos mis-envios add <código> --nombre <n>` / `rm <código\|nombre>` / `limpiar` | gestiona la lista (solo si lo pide) |
-| `correos watch <código> --once` / `watch --todos --once` | `cambio`, `estado`, `entregado`, `avisos` |
+| `correos watch <código> --once` / `watch --todos --once` | `cambio`, `estado`, `entregado`, `avisos`; con `--solo-fases 3,4` o `--silencio 23:00-08:00`, `aviso` (`omitido`, `aplazado`, `enviado_tras_silencio`) |
 | `correos comprobar "<dirección con CP>"` | `correcto` (`true`/`false`/`null` sin CP), `cp_correos`, `confianza`, `motivo`; código 4 si no se puede comprobar |
 | `correos destino <CP> [--desde <CP>]` | `destino.territorio`, `impuesto_indirecto`, `aduana_mercancias`, `explicacion`, `mas_informacion` |
 | `correos cp "<dirección>"` | `codigo_postal`, `resultados[]` |

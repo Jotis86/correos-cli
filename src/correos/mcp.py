@@ -47,11 +47,19 @@ def _build() -> Any:
     server = Server("correos")
 
     @server.tool()
-    def correos_seguir(codigos: list[str], idioma: str = "ES") -> dict[str, Any]:
-        """Estado y eventos de uno o varios envíos de Correos (últimos 6 meses)."""
+    def correos_seguir(
+        codigos: list[str], idioma: str = "ES", umbral_horas: int | None = None
+    ) -> dict[str, Any]:
+        """Estado y eventos de uno o varios envíos de Correos (últimos 6 meses).
+
+        `umbral_horas`: horas laborables sin eventos para marcar `parado` (por defecto 48, y 120
+        en los que vienen del extranjero).
+        """
         if len(codigos) == 1:
-            return _safe(lambda: tracking.fetch(_client(), codigos[0], idioma))
-        return _safe(lambda: tracking.fetch_many(_client(), codigos[:20], idioma))
+            return _safe(lambda: tracking.fetch(_client(), codigos[0], idioma, umbral_horas))
+        return _safe(
+            lambda: tracking.fetch_many(_client(), codigos[:20], idioma, umbral_horas)
+        )
 
     @server.tool()
     def correos_validar(codigo: str) -> dict[str, Any]:

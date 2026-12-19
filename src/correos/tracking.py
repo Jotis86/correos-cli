@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from . import config, hours
+from . import config, festivos, hours
 from .errors import ApiChangedError, NotFoundError, UsageError
 from .http import Client
 
@@ -16,9 +16,12 @@ _PAQ = re.compile(r"^P[A-Z0-9]{22}$")
 _GENERIC = re.compile(r"^[A-Z0-9]{10,30}$")
 _S10_WEIGHTS = (8, 6, 4, 2, 3, 5, 9, 7)
 MAX_CODES = 50
-# Un envío sin entregar que pasa más de 2 días laborables (lunes a viernes) sin eventos se marca
-# como `parado`. Los festivos no se descuentan.
+# Un envío sin entregar que pasa más de 2 días laborables sin eventos se marca como `parado`.
+# No cuentan los fines de semana ni los festivos nacionales (no sabemos en qué comunidad está el
+# envío, así que los autonómicos y locales sí cuentan). Los internacionales que llegan de fuera
+# pasan días sin eventos en aduana o en tránsito, así que su umbral es de 5 días laborables.
 STUCK_BUSINESS_HOURS = 48
+STUCK_BUSINESS_HOURS_INTERNATIONAL = 120
 
 # País del operador postal de origen (sufijo de los códigos UPU S10). Lista corta: los más
 # habituales en envíos que llegan a España. Si no está, se devuelve solo el código ISO.
@@ -130,7 +133,7 @@ def _event(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def business_hours_between(start: datetime, end: datetime) -> float:
-    """Horas entre dos momentos sin contar sábados ni domingos."""
+    """Horas entre dos momentos sin contar sábados, domingos ni festivos nacionales."""
     if end <= start:
         return 0.0
     total = 0.0
@@ -138,7 +141,7 @@ def business_hours_between(start: datetime, end: datetime) -> float:
     while cursor < end:
         next_day = (cursor + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
         chunk_end = min(next_day, end)
-        if cursor.weekday() < 5:
+        if cursor.weekday() < 5 and not festivos.holiday(cursor.date()):
             total += (chunk_end - cursor).total_seconds() / 3600
         cursor = chunk_end
     return total
@@ -149,13 +152,35 @@ def _local_naive_now() -> datetime:
     return hours.now().replace(tzinfo=None)
 
 
+def stuck_threshold(code: str) -> int:
+    """Horas laborables sin eventos para marcar `parado`: más en los que vienen de fuera."""
+    check = validate(code)
+    if check["formato"] == "upu_s10" and check.get("pais_origen") != "ES":
+        return STUCK_BUSINESS_HOURS_INTERNATIONAL
+    return STUCK_BUSINESS_HOURS
+
+
+def check_threshold(hours_value: int | None) -> int | None:
+    if hours_value is not None and hours_value < 1:
+        raise UsageError("--umbral-horas debe ser un número de horas mayor que 0")
+    return hours_value
+
+
 def timing(
-    events: list[dict[str, Any]], delivered: bool, now: datetime | None = None
+    events: list[dict[str, Any]],
+    delivered: bool,
+    now: datetime | None = None,
+    threshold: int = STUCK_BUSINESS_HOURS,
 ) -> dict[str, Any]:
     """Días en tránsito, horas sin movimiento y si el envío parece parado."""
     dates = [datetime.fromisoformat(e["fecha"]) for e in events if e.get("fecha")]
     if not dates:
-        return {"dias_en_transito": None, "horas_sin_movimiento": None, "parado": False}
+        return {
+            "dias_en_transito": None,
+            "horas_sin_movimiento": None,
+            "parado": False,
+            "umbral_parado_horas": threshold,
+        }
     now = now or _local_naive_now()
     first, last = dates[0], dates[-1]
     end = last if delivered else max(now, last)
@@ -163,14 +188,20 @@ def timing(
         "dias_en_transito": round((end - first).total_seconds() / 86400, 1),
         "horas_sin_movimiento": None,
         "parado": False,
+        "umbral_parado_horas": threshold,
     }
     if not delivered:
         result["horas_sin_movimiento"] = round(max(0.0, (now - last).total_seconds()) / 3600, 1)
-        result["parado"] = business_hours_between(last, now) > STUCK_BUSINESS_HOURS
+        result["parado"] = business_hours_between(last, now) > threshold
     return result
 
 
-def normalize(raw: dict[str, Any], code: str, now: datetime | None = None) -> dict[str, Any]:
+def normalize(
+    raw: dict[str, Any],
+    code: str,
+    now: datetime | None = None,
+    stuck_hours: int | None = None,
+) -> dict[str, Any]:
     shipments = raw.get("shipment") if isinstance(raw, dict) else None
     if not isinstance(shipments, list):
         raise ApiChangedError()
@@ -206,7 +237,7 @@ def normalize(raw: dict[str, Any], code: str, now: datetime | None = None) -> di
         "resumen": last["resumen"] if last else None,
         "ultimo_evento": last["fecha"] if last else None,
         "entregado": delivered,
-        **timing(events, delivered, now),
+        **timing(events, delivered, now, stuck_hours or stuck_threshold(code)),
         "aduanas": bool((shipment.get("customs") or {}).get("callCustoms")),
         "envios_asociados": [a for a in associated if a],
         "eventos": events,
@@ -214,7 +245,11 @@ def normalize(raw: dict[str, Any], code: str, now: datetime | None = None) -> di
     }
 
 
-def fetch(client: Client, code: str, language: str = "ES") -> dict[str, Any]:
+def fetch(
+    client: Client, code: str, language: str = "ES", stuck_hours: int | None = None
+) -> dict[str, Any]:
+    """Consulta un envío. `stuck_hours` cambia el umbral de `parado` (por defecto, según el tipo)."""
+    check_threshold(stuck_hours)
     value = clean(code)
     check = validate(value)
     if not check["valido"]:
@@ -225,16 +260,19 @@ def fetch(client: Client, code: str, language: str = "ES") -> dict[str, Any]:
             f"Correos no tiene datos del envío {value} (los envíos caducan a los 6 meses)",
             extra={"codigo": value},
         )
-    return normalize(raw, value)
+    return normalize(raw, value, stuck_hours=stuck_hours)
 
 
-def fetch_many(client: Client, codes: list[str], language: str = "ES") -> dict[str, Any]:
+def fetch_many(
+    client: Client, codes: list[str], language: str = "ES", stuck_hours: int | None = None
+) -> dict[str, Any]:
+    check_threshold(stuck_hours)
     if len(codes) > MAX_CODES:
         raise UsageError(f"como mucho {MAX_CODES} códigos por consulta, para no saturar Correos")
     results: list[dict[str, Any]] = []
     for code in codes:
         try:
-            item = fetch(client, code, language)
+            item = fetch(client, code, language, stuck_hours)
             item["encontrado"] = True
         except (NotFoundError, UsageError) as error:
             item = {"codigo": clean(code), "encontrado": False, "error": error.message}
