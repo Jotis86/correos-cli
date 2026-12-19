@@ -273,6 +273,10 @@ envíos, pero no cambiarla.
 CORREOS_LIVE=1 .venv/bin/python -m pytest -m live   # contra la API real
 ```
 
+Para publicar una versión: sube `version` en `pyproject.toml`, haz commit y crea un tag anotado
+con los cambios (`git tag -a v0.3.2 -m "…"` y `git push origin v0.3.2`). El workflow `publish`
+pasa los tests, sube el paquete a PyPI y crea la release de GitHub con el mensaje del tag.
+
 Las fixtures de `tests/fixtures/` son respuestas reales recortadas. En `offices_vigo.json` se ha
 añadido a mano un horario de sábado a una oficina para poder probar `--sabado`.
 

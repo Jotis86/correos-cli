@@ -9,6 +9,16 @@ when_to_use: El usuario menciona Correos, un paquete, un envío, un código de s
 `correos` es un CLI de solo lectura sin cuenta ni claves. Todo sale en JSON por stdout; los
 errores van a stderr como JSON con un código de salida estable.
 
+## Instalación
+
+Si `correos --version` falla porque el comando no existe, no lo sustituyas por consultas a mano
+a la web de Correos. Dile al usuario que lo instale (o pídele permiso para hacerlo tú) con uno de:
+
+```bash
+uv tool install correos-cli          # o: uv tool install 'correos-cli[mcp]' con servidor MCP
+brew install Jotis86/tap/correos     # Homebrew, sin MCP
+```
+
 ## Reglas
 
 1. **No inventes datos.** Si un comando falla, di el error y su código.
